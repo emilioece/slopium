@@ -59,28 +59,40 @@ export default function Home() {
     }
   }
 
-  function onRegister(event: FormEvent) {
+  function accountFromForm(form: HTMLFormElement) {
+    const data = new FormData(form);
+    return {
+      username: String(data.get("username") ?? ""),
+      password: String(data.get("password") ?? ""),
+      dateOfBirth: String(data.get("date_of_birth") ?? ""),
+    };
+  }
+
+  function onRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const fields = accountFromForm(event.currentTarget);
     void run("registered", async () => {
       await api("/users", {
         method: "POST",
         body: {
-          username,
-          password,
-          ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
+          username: fields.username,
+          password: fields.password,
+          ...(fields.dateOfBirth ? { date_of_birth: fields.dateOfBirth } : {}),
         },
       });
     });
   }
 
-  function onLogin() {
+  function onLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = accountFromForm(event.currentTarget);
     void run("logged in", async () => {
       const body = await api<{ access_token: string }>("/login", {
         method: "POST",
-        body: { username, password },
+        body: { username: fields.username, password: fields.password },
       });
       setToken(body.access_token);
-      setSignedInAs(username);
+      setSignedInAs(fields.username);
     });
   }
 
@@ -106,13 +118,14 @@ export default function Home() {
     });
   }
 
-  function onJoin(event: FormEvent) {
+  function onJoin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("room_code") ?? "");
     void run("joined lobby", async () => {
       const body = await api<Lobby>("/lobbies/join", {
         method: "POST",
         token,
-        body: { room_code: roomCode },
+        body: { room_code: code },
       });
       setLobby(body);
     });
@@ -147,13 +160,14 @@ export default function Home() {
     });
   }
 
-  function onGuess(event: FormEvent) {
+  function onGuess(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!lobby) return;
+    const guess = String(new FormData(event.currentTarget).get("guess_text") ?? "");
     void run("guessed", async () => {
       const body = await api<{ guess_id: number; score: number }>(
         `/lobbies/${lobby.lobby_id}/guesses`,
-        { method: "POST", token, body: { guess_text: guessText } },
+        { method: "POST", token, body: { guess_text: guess } },
       );
       setLastGuess(`score ${body.score}`);
     });
@@ -198,12 +212,13 @@ export default function Home() {
       </div>
 
       <div className={styles.stack}>
-      <form onSubmit={onRegister}>
+      <form onSubmit={onLogin}>
         <fieldset disabled={busy}>
           <legend>Account</legend>
           <label>
             username
             <input
+              name="username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
@@ -213,6 +228,7 @@ export default function Home() {
           <label>
             password
             <input
+              name="password"
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -224,15 +240,19 @@ export default function Home() {
           <label>
             date of birth (optional)
             <input
+              name="date_of_birth"
               type="date"
               value={dateOfBirth}
               onChange={(event) => setDateOfBirth(event.target.value)}
             />
           </label>
-          <button type="submit">Register</button>
-          <button type="button" onClick={onLogin}>
-            Log in
+          <button type="button" onClick={(event) => {
+            const form = event.currentTarget.form;
+            if (form) onRegister({ preventDefault() {}, currentTarget: form } as FormEvent<HTMLFormElement>);
+          }}>
+            Register
           </button>
+          <button type="submit">Log in</button>
           <button type="button" onClick={onLogout}>
             Log out
           </button>
@@ -248,6 +268,7 @@ export default function Home() {
           <label>
             room code
             <input
+              name="room_code"
               value={roomCode}
               onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
               minLength={8}
@@ -297,6 +318,7 @@ export default function Home() {
           <label>
             guess
             <input
+              name="guess_text"
               value={guessText}
               onChange={(event) => setGuessText(event.target.value)}
               required
