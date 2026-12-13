@@ -8,3 +8,6 @@ __pycache__/
 web/node_modules/
 web/.next/
 web/out/
+# Local embedding weights (~400MB); load from path or HuggingFace hub
+**/model.safetensors
+
