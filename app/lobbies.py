@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
@@ -16,6 +18,7 @@ from app.queries import (
     insert_lobby,
     insert_round,
     is_member,
+    list_members,
     mark_lobby_done,
     mark_lobby_playing,
     max_round,
@@ -76,6 +79,13 @@ class ScoreRow(BaseModel):
     user_id: int
     username: str
     score: float
+
+
+class MemberRow(BaseModel):
+    user_id: int
+    username: str
+    is_host: bool
+    joined_at: datetime
 
 
 _TOKEN_ERRORS = {
@@ -289,6 +299,34 @@ def advance(
         return {"status": "playing", "current_round": nxt}
     mark_lobby_done(conn, lobby_id)
     return {"status": "done", "current_round": lobby.current_round}
+
+
+@router.get(
+    "/lobbies/{lobby_id}/members",
+    response_model=list[MemberRow],
+    responses={
+        401: {"description": "invalid token"},
+        403: {"description": "Not authenticated, or not a member of this lobby"},
+        404: {"description": "lobby not found"},
+    },
+)
+def get_members(
+    lobby_id: int,
+    conn: Connection = Depends(get_conn),
+    user_id: int = Depends(current_user_id),
+):
+    """Members of a lobby. Host and join order. Scores are a separate route."""
+    _lobby_or_404(conn, lobby_id)
+    _require_member(conn, lobby_id, user_id)
+    return [
+        {
+            "user_id": row.user_id,
+            "username": row.username,
+            "is_host": bool(row.is_host),
+            "joined_at": row.joined_at,
+        }
+        for row in list_members(conn, lobby_id)
+    ]
 
 
 @router.get(

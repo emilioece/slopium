@@ -158,6 +158,52 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
             assert by_user[row.user_id] == pytest.approx(float(row.score))
 
 
+def test_members_lists_host_then_guest_and_rejects_outsiders(
+    monkeypatch, database_url
+):
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "member-host")
+    guest = _register(client, "member-guest")
+    outsider = _register(client, "member-outsider")
+
+    created = client.post("/lobbies", headers=host)
+    assert created.status_code == 201
+    lobby_id = created.json()["lobby_id"]
+
+    missing_token = client.get(f"/lobbies/{lobby_id}/members")
+    assert missing_token.status_code == 403
+
+    missing_lobby = client.get("/lobbies/999999/members", headers=host)
+    assert missing_lobby.status_code == 404
+
+    forbidden = client.get(f"/lobbies/{lobby_id}/members", headers=outsider)
+    assert forbidden.status_code == 403
+
+    only_host = client.get(f"/lobbies/{lobby_id}/members", headers=host)
+    assert only_host.status_code == 200
+    host_rows = only_host.json()
+    assert [row["username"] for row in host_rows] == ["member-host"]
+    assert host_rows[0]["is_host"] is True
+    assert "score" not in host_rows[0]
+    assert "joined_at" in host_rows[0]
+
+    joined = client.post(
+        "/lobbies/join",
+        headers=guest,
+        json={"room_code": created.json()["room_code"]},
+    )
+    assert joined.status_code == 200
+
+    both = client.get(f"/lobbies/{lobby_id}/members", headers=guest)
+    assert both.status_code == 200
+    assert [row["username"] for row in both.json()] == [
+        "member-host",
+        "member-guest",
+    ]
+    assert both.json()[0]["is_host"] is True
+    assert both.json()[1]["is_host"] is False
+
+
 def test_taken_room_code_is_retried(monkeypatch, database_url):
     client = _client(monkeypatch, database_url)
     host = _register(client, "retry-host")
