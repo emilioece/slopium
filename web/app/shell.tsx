@@ -1,4 +1,9 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { clearSession, loadSession } from "../lib/session";
 import styles from "./page.module.css";
 
 type Props = {
@@ -9,12 +14,40 @@ type Props = {
 };
 
 export function Shell({ title, status, message, children }: Props) {
+  const router = useRouter();
+  const [username, setUsername] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUsername(loadSession().username);
+  }, []);
+
+  function onLogout() {
+    clearSession();
+    setUsername(null);
+    router.push("/");
+  }
+
   return (
     <div className={styles.page}>
       <main className={styles.main}>
+        <header className={styles.topBar}>
+          <Link className={styles.brand} href="/">
+            Slopium
+          </Link>
+          <div className={styles.topRight}>
+            {username ? (
+              <>
+                <span>{username}</span>
+                <button type="button" className={styles.topButton} onClick={onLogout}>
+                  Log out
+                </button>
+              </>
+            ) : null}
+          </div>
+        </header>
         <nav className={styles.ctas}>
           <Link className={styles.secondary} href="/">
-            Account
+            Home
           </Link>
           <Link className={styles.secondary} href="/lobby">
             Lobby

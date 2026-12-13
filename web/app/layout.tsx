@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Guessing game",
-  description: "Register, join a lobby, and guess the hidden answers.",
+  title: "Slopium",
+  description: "Room-code guessing game. Register, join a lobby, and submit guesses.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

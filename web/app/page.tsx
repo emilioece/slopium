@@ -4,11 +4,14 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../lib/api";
-import { clearSession, loadSession, saveAuth } from "../lib/session";
+import { loadSession, saveAuth } from "../lib/session";
 import { Shell } from "./shell";
+
+type Mode = "choose" | "login" | "register";
 
 export default function Home() {
   const router = useRouter();
+  const [mode, setMode] = useState<Mode>("choose");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
@@ -42,21 +45,6 @@ export default function Home() {
     };
   }
 
-  function onRegister(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = fields(event.currentTarget);
-    void run("registered", async () => {
-      await api("/users", {
-        method: "POST",
-        body: {
-          username: body.username,
-          password: body.password,
-          ...(body.dateOfBirth ? { date_of_birth: body.dateOfBirth } : {}),
-        },
-      });
-    });
-  }
-
   function onLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = fields(event.currentTarget);
@@ -71,21 +59,65 @@ export default function Home() {
     });
   }
 
-  function onLogout() {
-    clearSession();
-    setSignedInAs(null);
-    setMessage("logged out");
+  function onRegister(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = fields(event.currentTarget);
+    void run("registered", async () => {
+      await api("/users", {
+        method: "POST",
+        body: {
+          username: body.username,
+          password: body.password,
+          ...(body.dateOfBirth ? { date_of_birth: body.dateOfBirth } : {}),
+        },
+      });
+      const token = await api<{ access_token: string }>("/login", {
+        method: "POST",
+        body: { username: body.username, password: body.password },
+      });
+      saveAuth(token.access_token, body.username);
+      setSignedInAs(body.username);
+      router.push("/lobby");
+    });
   }
+
+  if (signedInAs) {
+    return (
+      <Shell title="Slopium" status={`Welcome back, ${signedInAs}.`}>
+        <p>
+          <Link href="/lobby">Go to lobby</Link>
+        </p>
+      </Shell>
+    );
+  }
+
+  if (mode === "choose") {
+    return (
+      <Shell title="Slopium" status="Room-code guessing with your friends." message={message}>
+        <fieldset disabled={busy}>
+          <legend>Get started</legend>
+          <button type="button" onClick={() => setMode("login")}>
+            Log in
+          </button>
+          <button type="button" onClick={() => setMode("register")}>
+            First time? Register
+          </button>
+        </fieldset>
+      </Shell>
+    );
+  }
+
+  const isRegister = mode === "register";
 
   return (
     <Shell
-      title="Guessing game"
-      status={signedInAs ? `signed in as ${signedInAs}` : "not signed in"}
+      title="Slopium"
+      status={isRegister ? "Create an account" : "Log in with your username"}
       message={message}
     >
-      <form onSubmit={onLogin}>
+      <form onSubmit={isRegister ? onRegister : onLogin}>
         <fieldset disabled={busy}>
-          <legend>Account</legend>
+          <legend>{isRegister ? "Register" : "Log in"}</legend>
           <label>
             username
             <input
@@ -103,41 +135,28 @@ export default function Home() {
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
+              autoComplete={isRegister ? "new-password" : "current-password"}
               minLength={8}
               required
             />
           </label>
-          <label>
-            date of birth (optional)
-            <input
-              name="date_of_birth"
-              type="date"
-              value={dateOfBirth}
-              onChange={(event) => setDateOfBirth(event.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            onClick={(event) => {
-              const form = event.currentTarget.form;
-              if (form) {
-                onRegister({
-                  preventDefault() {},
-                  currentTarget: form,
-                } as FormEvent<HTMLFormElement>);
-              }
-            }}
-          >
-            Register
-          </button>
-          <button type="submit">Log in</button>
-          <button type="button" onClick={onLogout}>
-            Log out
+          {isRegister ? (
+            <label>
+              date of birth (optional)
+              <input
+                name="date_of_birth"
+                type="date"
+                value={dateOfBirth}
+                onChange={(event) => setDateOfBirth(event.target.value)}
+              />
+            </label>
+          ) : null}
+          <button type="submit">{isRegister ? "Create account" : "Log in"}</button>
+          <button type="button" onClick={() => setMode("choose")}>
+            Back
           </button>
         </fieldset>
       </form>
-      {signedInAs ? <Link href="/lobby">Go to lobby</Link> : null}
     </Shell>
   );
 }

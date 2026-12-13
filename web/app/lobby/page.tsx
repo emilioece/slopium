@@ -104,8 +104,8 @@ export default function LobbyPage() {
       title="Lobby"
       status={
         lobby
-          ? `${username} · lobby ${lobby.lobby_id} code ${lobby.room_code} · ${lobby.status}`
-          : `${username} · no lobby`
+          ? `lobby ${lobby.lobby_id} · code ${lobby.room_code} · ${lobby.status}`
+          : "no lobby yet"
       }
       message={message}
     >

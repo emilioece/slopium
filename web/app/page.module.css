@@ -61,6 +61,39 @@
   color: var(--text-primary);
 }
 
+.topBar {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.brand {
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.topButton {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 128px;
+  border: 1px solid var(--button-secondary-border);
+  background: transparent;
+  color: var(--text-primary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .ctas {
   display: flex;
   flex-direction: row;
