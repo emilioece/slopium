@@ -228,7 +228,7 @@ Open http://127.0.0.1:8000/docs. http://127.0.0.1:8000/ redirects there.
 3. Create a lobby as the host with `POST /lobbies`. The response includes an 8-character room code. The host is a member.
 4. Join as the other user with `POST /lobbies/join` and `{"room_code": "<code>"}`. The lobby has to still be `waiting`. Joining again returns the same lobby.
 5. Read `GET /lobbies/{id}/members` as a member. Each row is a username, whether they are the host, and when they joined. Scores are not included.
-6. Start the lobby as the host with `POST /lobbies/{id}/start`. This builds one round per question in the professor demo.
+6. Start the lobby as the host with `POST /lobbies/{id}/start`. This builds one round per question that already has an answer. `scripts.load_demo` is one way to load that set.
 7. Read `GET /lobbies/{id}/round`. The response is the question only: round number, question id, and question text.
 8. Submit a guess with `POST /lobbies/{id}/guesses`. Only members can guess. An exact accepted answer scores 100. A different guess scores less. A second guess in the same round is rejected.
 9. Advance rounds as the host with `POST /lobbies/{id}/advance`. After the last round the status is `done`.

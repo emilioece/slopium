@@ -16,7 +16,8 @@ app = FastAPI(
     title="database final",
     description=(
         "Room-code guessing game. Register, join a lobby, and submit one guess "
-        "per round. Questions and accepted answers come from the professor demo."
+        "per round. Questions and accepted answers are the rows loaded into "
+        "Questions and Answers."
     ),
 )
 app.include_router(lobby_router)
