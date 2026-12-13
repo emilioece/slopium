@@ -20,6 +20,9 @@
 # production
 /build
 
+# Next.js writes this on next dev
+/AGENTS.md
+
 # misc
 .DS_Store
 *.pem

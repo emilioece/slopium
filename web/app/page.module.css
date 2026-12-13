@@ -148,3 +148,55 @@ a.secondary {
   padding: 0.1em 0.4em;
   border-radius: 6px;
 }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  margin-top: 24px;
+}
+
+.stack fieldset {
+  border: 1px solid var(--button-secondary-border);
+  padding: 16px;
+  width: 100%;
+}
+
+.stack label,
+.stack p,
+.stack li {
+  color: var(--text-secondary);
+}
+
+.stack legend,
+.stack h1 {
+  color: var(--text-primary);
+}
+
+.stack label {
+  display: block;
+  margin: 8px 0;
+}
+
+.stack input {
+  display: block;
+  margin-top: 4px;
+}
+
+.stack button {
+  margin: 8px 8px 0 0;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 128px;
+  border: 1px solid transparent;
+  background: var(--text-primary);
+  color: var(--background);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.stack button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

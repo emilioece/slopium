@@ -1,68 +1,333 @@
-import Image from "next/image";
+"use client";
+
+import { FormEvent, useState } from "react";
+import { api } from "../lib/api";
 import styles from "./page.module.css";
 
+type Member = {
+  user_id: number;
+  username: string;
+  is_host: boolean;
+  joined_at: string;
+};
+
+type Score = {
+  user_id: number;
+  username: string;
+  score: number;
+};
+
+type Round = {
+  round_number: number;
+  question_id: number;
+  question: string;
+};
+
+type Lobby = {
+  lobby_id: number;
+  room_code: string;
+  status: string;
+};
+
 export default function Home() {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [token, setToken] = useState<string | null>(null);
+  const [signedInAs, setSignedInAs] = useState<string | null>(null);
+
+  const [roomCode, setRoomCode] = useState("");
+  const [lobby, setLobby] = useState<Lobby | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [round, setRound] = useState<Round | null>(null);
+  const [guessText, setGuessText] = useState("");
+  const [lastGuess, setLastGuess] = useState<string | null>(null);
+  const [scores, setScores] = useState<Score[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(label: string, work: () => Promise<void>) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await work();
+      setMessage(label);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onRegister(event: FormEvent) {
+    event.preventDefault();
+    void run("registered", async () => {
+      await api("/users", {
+        method: "POST",
+        body: {
+          username,
+          password,
+          ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
+        },
+      });
+    });
+  }
+
+  function onLogin() {
+    void run("logged in", async () => {
+      const body = await api<{ access_token: string }>("/login", {
+        method: "POST",
+        body: { username, password },
+      });
+      setToken(body.access_token);
+      setSignedInAs(username);
+    });
+  }
+
+  function onLogout() {
+    setToken(null);
+    setSignedInAs(null);
+    setLobby(null);
+    setMembers([]);
+    setRound(null);
+    setScores([]);
+    setLastGuess(null);
+    setMessage("logged out");
+  }
+
+  function onHost() {
+    void run("hosted lobby", async () => {
+      const body = await api<Lobby>("/lobbies", {
+        method: "POST",
+        token,
+      });
+      setLobby(body);
+      setRoomCode(body.room_code);
+    });
+  }
+
+  function onJoin(event: FormEvent) {
+    event.preventDefault();
+    void run("joined lobby", async () => {
+      const body = await api<Lobby>("/lobbies/join", {
+        method: "POST",
+        token,
+        body: { room_code: roomCode },
+      });
+      setLobby(body);
+    });
+  }
+
+  function onMembers() {
+    if (!lobby) return;
+    void run("members", async () => {
+      setMembers(
+        await api<Member[]>(`/lobbies/${lobby.lobby_id}/members`, { token }),
+      );
+    });
+  }
+
+  function onStart() {
+    if (!lobby) return;
+    void run("started", async () => {
+      const body = await api<{ lobby_id: number; status: string; current_round: number }>(
+        `/lobbies/${lobby.lobby_id}/start`,
+        { method: "POST", token },
+      );
+      setLobby({ ...lobby, status: body.status });
+    });
+  }
+
+  function onRound() {
+    if (!lobby) return;
+    void run("round", async () => {
+      setRound(
+        await api<Round>(`/lobbies/${lobby.lobby_id}/round`, { token }),
+      );
+    });
+  }
+
+  function onGuess(event: FormEvent) {
+    event.preventDefault();
+    if (!lobby) return;
+    void run("guessed", async () => {
+      const body = await api<{ guess_id: number; score: number }>(
+        `/lobbies/${lobby.lobby_id}/guesses`,
+        { method: "POST", token, body: { guess_text: guessText } },
+      );
+      setLastGuess(`score ${body.score}`);
+    });
+  }
+
+  function onAdvance() {
+    if (!lobby) return;
+    void run("advanced", async () => {
+      const body = await api<{ status: string; current_round: number }>(
+        `/lobbies/${lobby.lobby_id}/advance`,
+        { method: "POST", token },
+      );
+      setLobby({ ...lobby, status: body.status });
+      setLastGuess(null);
+      setGuessText("");
+    });
+  }
+
+  function onScores() {
+    if (!lobby) return;
+    void run("scores", async () => {
+      setScores(
+        await api<Score[]>(`/lobbies/${lobby.lobby_id}/scores`, { token }),
+      );
+    });
+  }
+
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+      <div className={styles.intro}>
+      <h1>Guessing game</h1>
+      <p>{signedInAs ? `signed in as ${signedInAs}` : "not signed in"}</p>
+      {lobby ? (
+        <p>
+          lobby {lobby.lobby_id} code {lobby.room_code} status {lobby.status}
+        </p>
+      ) : (
+        <p>no lobby</p>
+      )}
+      {message ? <p>{message}</p> : null}
+      </div>
+
+      <div className={styles.stack}>
+      <form onSubmit={onRegister}>
+        <fieldset disabled={busy}>
+          <legend>Account</legend>
+          <label>
+            username
+            <input
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+              required
             />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+          </label>
+          <label>
+            password
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              minLength={8}
+              required
+            />
+          </label>
+          <label>
+            date of birth (optional)
+            <input
+              type="date"
+              value={dateOfBirth}
+              onChange={(event) => setDateOfBirth(event.target.value)}
+            />
+          </label>
+          <button type="submit">Register</button>
+          <button type="button" onClick={onLogin}>
+            Log in
+          </button>
+          <button type="button" onClick={onLogout}>
+            Log out
+          </button>
+        </fieldset>
+      </form>
+
+      <fieldset disabled={busy || !token}>
+        <legend>Lobby</legend>
+        <button type="button" onClick={onHost}>
+          Host lobby
+        </button>
+        <form onSubmit={onJoin}>
+          <label>
+            room code
+            <input
+              value={roomCode}
+              onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
+              minLength={8}
+              maxLength={8}
+              required
+            />
+          </label>
+          <button type="submit">Join lobby</button>
+        </form>
+      </fieldset>
+
+      <fieldset disabled={busy || !lobby}>
+        <legend>Waiting room</legend>
+        <button type="button" onClick={onMembers}>
+          Refresh members
+        </button>
+        <button type="button" onClick={onStart}>
+          Start (host)
+        </button>
+        {members.length === 0 ? (
+          <p>no members loaded</p>
+        ) : (
+          <ul>
+            {members.map((member) => (
+              <li key={member.user_id}>
+                {member.username}
+                {member.is_host ? " (host)" : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+      </fieldset>
+
+      <fieldset disabled={busy || !lobby}>
+        <legend>Round</legend>
+        <button type="button" onClick={onRound}>
+          Refresh question
+        </button>
+        {round ? (
+          <p>
+            round {round.round_number}: {round.question}
+          </p>
+        ) : (
+          <p>no question loaded</p>
+        )}
+        <form onSubmit={onGuess}>
+          <label>
+            guess
+            <input
+              value={guessText}
+              onChange={(event) => setGuessText(event.target.value)}
+              required
+            />
+          </label>
+          <button type="submit">Submit guess</button>
+        </form>
+        {lastGuess ? <p>{lastGuess}</p> : null}
+        <button type="button" onClick={onAdvance}>
+          Advance (host)
+        </button>
+      </fieldset>
+
+      <fieldset disabled={busy || !lobby}>
+        <legend>Scores</legend>
+        <button type="button" onClick={onScores}>
+          Refresh scores
+        </button>
+        {scores.length === 0 ? (
+          <p>no scores loaded</p>
+        ) : (
+          <ul>
+            {scores.map((row) => (
+              <li key={row.user_id}>
+                {row.username}: {row.score}
+              </li>
+            ))}
+          </ul>
+        )}
+      </fieldset>
+      </div>
       </main>
     </div>
   );
