@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
@@ -28,6 +28,71 @@ export default function LobbyPage() {
     }
   }, []);
 
+  const goPlay = useCallback(
+    (active: Lobby) => {
+      const next = { ...active, status: "playing" };
+      setLobby(next);
+      saveLobby(next);
+      router.push("/play");
+    },
+    [router],
+  );
+
+  const refreshMembers = useCallback(
+    async (activeLobby: Lobby, activeToken: string) => {
+      const rows = await api<Member[]>(
+        `/lobbies/${activeLobby.lobby_id}/members`,
+        { token: activeToken },
+      );
+      setMembers(rows);
+      return rows;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!token || !lobby) {
+      setMembers([]);
+      return;
+    }
+
+    if (lobby.status === "playing" || lobby.status === "done") {
+      router.push("/play");
+      return;
+    }
+
+    let cancelled = false;
+
+    async function pull() {
+      try {
+        const rows = await api<Member[]>(`/lobbies/${lobby!.lobby_id}/members`, {
+          token,
+        });
+        if (!cancelled) setMembers(rows);
+      } catch {
+        // Keep the last good list if a poll fails.
+      }
+
+      // Host may have started from another client; round succeeds only when playing.
+      try {
+        await api(`/lobbies/${lobby!.lobby_id}/round`, { token });
+        if (!cancelled) goPlay(lobby!);
+      } catch {
+        // Still waiting.
+      }
+    }
+
+    void pull();
+    const timer = window.setInterval(() => {
+      void pull();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [token, lobby, goPlay, router]);
+
   async function run(label: string, work: () => Promise<void>) {
     setBusy(true);
     setMessage(null);
@@ -47,6 +112,7 @@ export default function LobbyPage() {
       setLobby(body);
       setRoomCode(body.room_code);
       saveLobby(body);
+      if (token) await refreshMembers(body, token);
     });
   }
 
@@ -62,30 +128,23 @@ export default function LobbyPage() {
       setLobby(body);
       setRoomCode(body.room_code);
       saveLobby(body);
-    });
-  }
-
-  function onMembers() {
-    if (!lobby) return;
-    void run("members", async () => {
-      setMembers(
-        await api<Member[]>(`/lobbies/${lobby.lobby_id}/members`, { token }),
-      );
+      if (body.status === "playing" || body.status === "done") {
+        goPlay(body);
+        return;
+      }
+      if (token) await refreshMembers(body, token);
     });
   }
 
   function onStart() {
     if (!lobby) return;
     void run("started", async () => {
-      const body = await api<{
+      await api<{
         lobby_id: number;
         status: string;
         current_round: number;
       }>(`/lobbies/${lobby.lobby_id}/start`, { method: "POST", token });
-      const next = { ...lobby, status: body.status };
-      setLobby(next);
-      saveLobby(next);
-      router.push("/play");
+      goPlay(lobby);
     });
   }
 
@@ -131,25 +190,30 @@ export default function LobbyPage() {
       </fieldset>
       <fieldset disabled={busy || !lobby}>
         <legend>Waiting room</legend>
-        <button type="button" onClick={onMembers}>
-          Refresh members
-        </button>
         <button type="button" onClick={onStart}>
           Start (host)
         </button>
-        {lobby ? <Link href="/play">Go to play</Link> : null}
-        {members.length === 0 ? (
-          <p>no members loaded</p>
-        ) : (
-          <ul>
-            {members.map((member) => (
-              <li key={member.user_id}>
-                {member.username}
-                {member.is_host ? " (host)" : ""}
-              </li>
-            ))}
-          </ul>
-        )}
+        <div>
+          <p>
+            Players{lobby ? ` · ${members.length}` : ""}
+            {username ? ` · you are ${username}` : ""}
+          </p>
+          {!lobby ? (
+            <p>Join or host a lobby to see who’s here.</p>
+          ) : members.length === 0 ? (
+            <p>Loading players…</p>
+          ) : (
+            <ul>
+              {members.map((member) => (
+                <li key={member.user_id}>
+                  {member.username}
+                  {member.is_host ? " — leader" : ""}
+                  {username && member.username === username ? " (you)" : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </fieldset>
     </Shell>
   );
