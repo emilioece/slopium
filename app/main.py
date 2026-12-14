@@ -1,6 +1,7 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import date
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -74,12 +75,17 @@ class RegisterRequest(BaseModel):
         max_length=72,
         description="8 to 72 characters, and at most 72 bytes.",
     )
+    date_of_birth: date | None = Field(
+        default=None,
+        description="Stored on the user. Not used in scoring.",
+    )
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
                     "username": "ada",
                     "password": "correct-password",
+                    "date_of_birth": "2001-02-03",
                 }
             ]
         }
@@ -138,9 +144,11 @@ def health():
     responses={409: {"description": "username already registered"}},
 )
 def register(body: RegisterRequest, conn: Connection = Depends(get_conn)):
-    """Create an account. The password is stored as a hash."""
+    """Create an account. The password is stored as a hash. date_of_birth is optional and unused in scoring."""
     try:
-        user_id = insert_user(conn, body.username, hash_password(body.password))
+        user_id = insert_user(
+            conn, body.username, hash_password(body.password), body.date_of_birth
+        )
     except UniqueViolation:
         raise HTTPException(status_code=409, detail="username already registered") from None
     return {"user_id": user_id, "username": body.username}

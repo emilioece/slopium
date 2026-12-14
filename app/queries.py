@@ -41,14 +41,15 @@ def insert_user(
     conn: Connection,
     username: str,
     password_hash: str,
+    date_of_birth,
 ) -> int:
     row = conn.execute(
         """
-        INSERT INTO Users (username, password_hash)
-        VALUES (%s, %s)
+        INSERT INTO Users (username, password_hash, date_of_birth)
+        VALUES (%s, %s, %s)
         RETURNING user_id
         """,
-        (username, password_hash),
+        (username, password_hash, date_of_birth),
     ).fetchone()
     return row[0]
 
