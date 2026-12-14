@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 
 ALGORITHM = "HS256"
+_DEV_SECRET = "dev-secret"
 
 
 def create_token(user_id: int) -> str:
@@ -20,4 +21,11 @@ def read_token(token: str) -> int:
 
 
 def _secret() -> str:
-    return os.environ.get("JWT_SECRET", "dev-secret")
+    secret = os.environ.get("JWT_SECRET", _DEV_SECRET)
+    if os.environ.get("APP_ENV") == "production" and (
+        not secret or secret == _DEV_SECRET
+    ):
+        raise RuntimeError(
+            "APP_ENV=production requires a non-default JWT_SECRET"
+        )
+    return secret
