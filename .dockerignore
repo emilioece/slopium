@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+__pycache__
+.pytest_cache
+.mypy_cache
+web/
+notebooks/
+.env
+.env.*
+deploy/.env
+deploy/.env.prod
+tests/
+*.pyc
+.cursor
+**/.DS_Store

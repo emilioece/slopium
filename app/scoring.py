@@ -8,6 +8,7 @@ from pathlib import Path
 _MODEL_DIR = Path(__file__).resolve().parent.parent / "slopium-scorer" / "slopium-scorer"
 _CALIBRATION_PATH = _MODEL_DIR / "slopium_calibration.json"
 _FALLBACK_HUB_MODEL = "thenlper/gte-base"
+_LOADED_FROM: str | None = None
 
 
 def score_guess(guess: str, accepted_answers: list[str]) -> float:
@@ -21,6 +22,27 @@ def score_guess(guess: str, accepted_answers: list[str]) -> float:
             return 100.0
         best = max(best, _similarity_score(normalized_guess, normalized_answer))
     return best
+
+
+def scorer_name() -> str:
+    """Return which scorer backend is active without changing score math."""
+    model = _get_model()
+    if model is None:
+        return "sequencematcher"
+    if _LOADED_FROM == "local":
+        return "finetuned"
+    if _LOADED_FROM:
+        return _LOADED_FROM
+    return str(_calibration().get("base_model") or _FALLBACK_HUB_MODEL)
+
+
+def warm_scorer() -> str:
+    """Load the model and run one encode so the first guess is not cold."""
+    name = scorer_name()
+    model = _get_model()
+    if model is not None:
+        model.encode(["warmup"], normalize_embeddings=True)
+    return name
 
 
 def _normalize(value: str) -> str:
@@ -40,18 +62,28 @@ def _similarity_score(guess: str, answer: str) -> float:
 
 @lru_cache(maxsize=1)
 def _get_model():
+    global _LOADED_FROM
     try:
         from sentence_transformers import SentenceTransformer
     except ImportError:
+        _LOADED_FROM = None
         return None
 
     if (_MODEL_DIR / "model.safetensors").exists():
-        return SentenceTransformer(str(_MODEL_DIR))
+        try:
+            model = SentenceTransformer(str(_MODEL_DIR))
+            _LOADED_FROM = "local"
+            return model
+        except Exception:
+            _LOADED_FROM = None
 
-    hub_name = _calibration().get("base_model") or _FALLBACK_HUB_MODEL
+    hub_name = str(_calibration().get("base_model") or _FALLBACK_HUB_MODEL)
     try:
-        return SentenceTransformer(str(hub_name))
+        model = SentenceTransformer(hub_name)
+        _LOADED_FROM = hub_name
+        return model
     except Exception:
+        _LOADED_FROM = None
         return None
 
 
