@@ -41,21 +41,27 @@ export function Shell({ title, status, message, children }: Props) {
                 <span className={styles.who}>{username}</span>
                 {pathname !== "/lobby" ? (
                   <Link className={styles.topLink} href="/lobby">
-                    Lobby
+                    lobby
                   </Link>
                 ) : null}
                 {pathname !== "/play" ? (
                   <Link className={styles.topLink} href="/play">
-                    Play
+                    play
                   </Link>
                 ) : null}
                 <button type="button" className={styles.topButton} onClick={onLogout}>
-                  Log out
+                  log out
                 </button>
               </>
             ) : null}
           </div>
         </header>
+        {pathname === "/" ? (
+          <figure className={styles.heroArt}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/larp.png" alt="elephant and friend. laaaaaarrrp." />
+          </figure>
+        ) : null}
         <div className={styles.intro}>
           <h1>{title}</h1>
           {status ? <p>{status}</p> : null}

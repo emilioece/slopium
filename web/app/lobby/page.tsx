@@ -184,9 +184,9 @@ export default function LobbyPage() {
 
   if (!token) {
     return (
-      <Shell title="Lobby" status="Sign in to host or join a room.">
+      <Shell title="lobby" status="sign in to host or join a room.">
         <p className={styles.prose}>
-          <Link href="/">Log in</Link> first.
+          <Link href="/">log in</Link> first.
         </p>
       </Shell>
     );
@@ -194,15 +194,15 @@ export default function LobbyPage() {
 
   return (
     <Shell
-      title="Lobby"
-      status={lobby ? `Lobby ${lobby.lobby_id} · ${lobby.status}` : "Host a room or join with a code."}
+      title="lobby"
+      status={lobby ? `lobby ${lobby.lobby_id} · ${lobby.status}` : "host a room or join with a code."}
       message={message}
     >
       {lobby ? (
         <div className={styles.codePlate}>
-          <p className={styles.codeLabel}>Room code</p>
+          <p className={styles.codeLabel}>room code</p>
           <p className={styles.codeValue}>{lobby.room_code}</p>
-          <p className={styles.codeMeta}>Share this so friends can join.</p>
+          <p className={styles.codeMeta}>share this so friends can join.</p>
         </div>
       ) : null}
 
@@ -210,11 +210,11 @@ export default function LobbyPage() {
         <form className={styles.form} onSubmit={onJoin}>
           <div className={styles.actions}>
             <button className={styles.primary} type="button" onClick={onHost} disabled={busy}>
-              Host lobby
+              host lobby
             </button>
           </div>
           <label className={styles.field}>
-            <span className={styles.label}>Room code</span>
+            <span className={styles.label}>room code</span>
             <input
               className={`${styles.control} ${styles.codeInput}`}
               name="room_code"
@@ -228,21 +228,21 @@ export default function LobbyPage() {
           </label>
           <div className={styles.actions}>
             <button className={styles.quiet} type="submit" disabled={busy}>
-              Join lobby
+              join lobby
             </button>
           </div>
         </form>
       ) : (
         <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>Waiting room</h2>
+          <h2 className={styles.sectionTitle}>waiting room</h2>
           <p className={styles.prose}>
-            Mode: {mode === "friend" ? "Friend (about a player)" : "Professor (seeded Q&A)"}
+            mode: {mode === "friend" ? "friend (about a player)" : "professor (seeded q&a)"}
             {iAmHost ? "" : " · set by the leader"}
           </p>
           {iAmHost ? (
             <>
               <label className={styles.field}>
-                <span className={styles.label}>Mode</span>
+                <span className={styles.label}>mode</span>
                 <select
                   className={styles.control}
                   value={mode}
@@ -251,31 +251,31 @@ export default function LobbyPage() {
                   }
                   disabled={busy}
                 >
-                  <option value="friend">Friend — fav food / about a player</option>
-                  <option value="professor">Professor — seeded Q&A</option>
+                  <option value="friend">friend — fav food / about a player</option>
+                  <option value="professor">professor — seeded q&a</option>
                 </select>
               </label>
               <div className={styles.actions}>
                 <button className={styles.primary} type="button" onClick={onStart} disabled={busy}>
-                  Start game
+                  start game
                 </button>
               </div>
             </>
           ) : (
-            <p className={styles.prose}>Waiting for the leader to start…</p>
+            <p className={styles.prose}>waiting for the leader to start…</p>
           )}
           <div className={styles.actions}>
             <button className={styles.quiet} type="button" onClick={onLeave} disabled={busy}>
-              Leave lobby
+              leave lobby
             </button>
           </div>
           <div>
             <p className={styles.codeMeta}>
-              Players · {members.length}
+              players · {members.length}
               {username ? ` · you are ${username}` : ""}
             </p>
             {members.length === 0 ? (
-              <p className={styles.prose}>Loading players…</p>
+              <p className={styles.prose}>loading players…</p>
             ) : (
               <ul className={styles.people}>
                 {members.map((member) => (
@@ -286,7 +286,7 @@ export default function LobbyPage() {
                         <span className={styles.youMark}> you</span>
                       ) : null}
                     </span>
-                    {member.is_host ? <span className={styles.badge}>Leader</span> : null}
+                    {member.is_host ? <span className={styles.badge}>leader</span> : null}
                   </li>
                 ))}
               </ul>
