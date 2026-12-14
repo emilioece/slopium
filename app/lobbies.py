@@ -1,18 +1,22 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.deps import current_user_id, get_conn
+from app.friend_mode import fill_player_placeholder, schedule_friend_rounds
 from app.queries import (
     accepted_answers,
     add_member,
     current_round,
+    delete_lobby,
     find_lobby,
     find_lobby_by_code,
     has_guess,
+    insert_answer,
     insert_guess,
     insert_lobby,
     insert_round,
@@ -21,9 +25,12 @@ from app.queries import (
     mark_lobby_done,
     mark_lobby_playing,
     max_round,
+    next_host_user_id,
     playable_questions,
+    remove_member,
     scoreboard,
     set_current_round,
+    set_host,
 )
 from app.rooms import new_room_code
 from app.scoring import score_guess
@@ -45,32 +52,54 @@ class GuessRequest(BaseModel):
     )
 
 
+class StartRequest(BaseModel):
+    mode: Literal["professor", "friend"] = "professor"
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"mode": "friend"}]}
+    )
+
+
 class LobbySummary(BaseModel):
     lobby_id: int
     room_code: str
     status: str
+    current_round: int | None = None
+    host_user_id: int | None = None
 
 
 class StartedLobby(BaseModel):
     lobby_id: int
     status: str
     current_round: int
+    mode: str
 
 
 class RoundView(BaseModel):
     round_number: int
     question_id: int
     question: str
+    target_user_id: int
+    target_username: str
+    you_are_target: bool
+    awaiting_target: bool
+    round_started_at: datetime
 
 
 class GuessResult(BaseModel):
     guess_id: int
     score: float
+    role: Literal["target", "guesser"] = "guesser"
 
 
 class AdvanceResult(BaseModel):
     status: str
     current_round: int
+
+
+class LeaveResult(BaseModel):
+    left: bool
+    lobby_deleted: bool
+    new_host_user_id: int | None = None
 
 
 class ScoreRow(BaseModel):
@@ -104,6 +133,16 @@ def _require_member(conn: Connection, lobby_id: int, user_id: int) -> None:
         raise HTTPException(status_code=403, detail="not a member of this lobby")
 
 
+def _summary(lobby) -> dict:
+    return {
+        "lobby_id": lobby.lobby_id,
+        "room_code": lobby.room_code,
+        "status": lobby.status,
+        "current_round": lobby.current_round,
+        "host_user_id": lobby.host_user_id,
+    }
+
+
 @router.post(
     "/lobbies",
     status_code=201,
@@ -121,13 +160,13 @@ def create_lobby(
     for _ in range(5):
         room_code = new_room_code()
         try:
-            # Savepoint: a taken room code must not abort the request transaction.
             with conn.transaction():
                 lobby_id = insert_lobby(conn, room_code, user_id)
         except UniqueViolation:
             continue
         add_member(conn, lobby_id, user_id)
-        return {"lobby_id": lobby_id, "room_code": room_code, "status": "waiting"}
+        lobby = find_lobby(conn, lobby_id)
+        return _summary(lobby)
     raise HTTPException(status_code=500, detail="could not allocate a room code")
 
 
@@ -153,10 +192,65 @@ def join_lobby(
         if lobby.status != "waiting":
             raise HTTPException(status_code=409, detail="lobby is not open")
         add_member(conn, lobby.lobby_id, user_id)
+        lobby = find_lobby(conn, lobby.lobby_id)
+    return _summary(lobby)
+
+
+@router.get(
+    "/lobbies/{lobby_id}",
+    response_model=LobbySummary,
+    responses={
+        401: {"description": "invalid token"},
+        403: {"description": "Not authenticated, or not a member of this lobby"},
+        404: {"description": "lobby not found"},
+    },
+)
+def get_lobby(
+    lobby_id: int,
+    conn: Connection = Depends(get_conn),
+    user_id: int = Depends(current_user_id),
+):
+    """Lobby status for members. Use host_user_id to gate Start/Advance in the UI."""
+    lobby = _lobby_or_404(conn, lobby_id)
+    _require_member(conn, lobby_id, user_id)
+    return _summary(lobby)
+
+
+@router.post(
+    "/lobbies/{lobby_id}/leave",
+    response_model=LeaveResult,
+    responses={
+        401: {"description": "invalid token"},
+        403: {"description": "Not authenticated, or not a member of this lobby"},
+        404: {"description": "lobby not found"},
+    },
+)
+def leave_lobby(
+    lobby_id: int,
+    conn: Connection = Depends(get_conn),
+    user_id: int = Depends(current_user_id),
+):
+    """Leave a lobby. Reassigns host if needed. Deletes the lobby when empty."""
+    lobby = _lobby_or_404(conn, lobby_id)
+    _require_member(conn, lobby_id, user_id)
+
+    new_host: int | None = None
+    if lobby.host_user_id == user_id:
+        new_host = next_host_user_id(conn, lobby_id, user_id)
+        if new_host is not None:
+            set_host(conn, lobby_id, new_host)
+
+    remove_member(conn, lobby_id, user_id)
+
+    remaining = list_members(conn, lobby_id)
+    if not remaining:
+        delete_lobby(conn, lobby_id)
+        return {"left": True, "lobby_deleted": True, "new_host_user_id": None}
+
     return {
-        "lobby_id": lobby.lobby_id,
-        "room_code": lobby.room_code,
-        "status": lobby.status,
+        "left": True,
+        "lobby_deleted": False,
+        "new_host_user_id": new_host if lobby.host_user_id == user_id else None,
     }
 
 
@@ -168,30 +262,47 @@ def join_lobby(
         403: {"description": "Not authenticated, or only the host can start"},
         404: {"description": "lobby not found"},
         409: {
-            "description": "lobby has already started, or no questions with answers are loaded"
+            "description": "lobby has already started, or no questions available for the mode"
         },
     },
 )
 def start_lobby(
     lobby_id: int,
+    body: StartRequest = Body(default_factory=StartRequest),
     conn: Connection = Depends(get_conn),
     user_id: int = Depends(current_user_id),
 ):
-    """Host starts the game and builds one round per question that has an answer."""
+    """Host starts the game. mode=professor uses seeded Q&A; mode=friend picks {player} rounds."""
+    mode = body.mode
     lobby = _lobby_or_404(conn, lobby_id)
     if lobby.host_user_id != user_id:
         raise HTTPException(status_code=403, detail="only the host can start")
     if lobby.status != "waiting":
         raise HTTPException(status_code=409, detail="lobby has already started")
-    questions = playable_questions(conn)
-    if not questions:
-        raise HTTPException(status_code=409, detail="no questions with answers are loaded")
-    for round_number, row in enumerate(questions, start=1):
-        insert_round(
-            conn, lobby_id, row.question_id, round_number, row.author_user_id
-        )
+
+    if mode == "friend":
+        try:
+            schedule_friend_rounds(conn, lobby_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+    else:
+        questions = playable_questions(conn)
+        if not questions:
+            raise HTTPException(
+                status_code=409, detail="no questions with answers are loaded"
+            )
+        for round_number, row in enumerate(questions, start=1):
+            insert_round(
+                conn, lobby_id, row.question_id, round_number, row.author_user_id
+            )
+
     mark_lobby_playing(conn, lobby_id)
-    return {"lobby_id": lobby_id, "status": "playing", "current_round": 1}
+    return {
+        "lobby_id": lobby_id,
+        "status": "playing",
+        "current_round": 1,
+        "mode": mode,
+    }
 
 
 @router.get(
@@ -217,10 +328,19 @@ def get_round(
     row = current_round(conn, lobby_id)
     if row is None:
         raise HTTPException(status_code=409, detail="current round is missing")
+    answers = accepted_answers(conn, row.question_id, row.target_user_id)
+    started = row.round_started_at
+    if started is not None and started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
     return {
         "round_number": row.round_number,
         "question_id": row.question_id,
-        "question": row.question,
+        "question": fill_player_placeholder(row.question, row.target_username),
+        "target_user_id": row.target_user_id,
+        "target_username": row.target_username,
+        "you_are_target": row.target_user_id == user_id,
+        "awaiting_target": len(answers) == 0,
+        "round_started_at": started,
     }
 
 
@@ -232,7 +352,9 @@ def get_round(
         401: {"description": "invalid token"},
         403: {"description": "Not authenticated, or not a member of this lobby"},
         404: {"description": "lobby not found"},
-        409: {"description": "lobby is not playing, or already guessed this round"},
+        409: {
+            "description": "lobby is not playing, already guessed, or waiting for target"
+        },
     },
 )
 def guess(
@@ -241,7 +363,7 @@ def guess(
     conn: Connection = Depends(get_conn),
     user_id: int = Depends(current_user_id),
 ):
-    """Submit one guess for the current round. Members only. An exact answer scores 100."""
+    """Submit one guess for the current round. In friend mode the target locks the answer first."""
     lobby = _lobby_or_404(conn, lobby_id)
     _require_member(conn, lobby_id, user_id)
     if lobby.status != "playing":
@@ -251,8 +373,23 @@ def guess(
     row = current_round(conn, lobby_id)
     if row is None:
         raise HTTPException(status_code=409, detail="current round is missing")
+
     answers = accepted_answers(conn, row.question_id, row.target_user_id)
-    score = score_guess(body.guess_text, answers)
+    is_target = row.target_user_id == user_id
+
+    if not answers:
+        if not is_target:
+            raise HTTPException(
+                status_code=409,
+                detail="waiting for target to answer",
+            )
+        insert_answer(conn, row.question_id, user_id, body.guess_text)
+        score = 100.0
+        role: Literal["target", "guesser"] = "target"
+    else:
+        score = score_guess(body.guess_text, answers)
+        role = "target" if is_target else "guesser"
+
     try:
         guess_id = insert_guess(
             conn,
@@ -264,7 +401,7 @@ def guess(
         )
     except UniqueViolation:
         raise HTTPException(status_code=409, detail="already guessed this round") from None
-    return {"guess_id": guess_id, "score": score}
+    return {"guess_id": guess_id, "score": score, "role": role}
 
 
 @router.post(

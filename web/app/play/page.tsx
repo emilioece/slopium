@@ -1,29 +1,56 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
 import { loadSession, saveLobby } from "../../lib/session";
-import type { Lobby, Round, Score } from "../../lib/types";
+import type { Lobby, Member, Round, Score } from "../../lib/types";
 import { Shell } from "../shell";
+
+const ROUND_SECONDS = Number(
+  process.env.NEXT_PUBLIC_ROUND_SECONDS ?? process.env.NEXT_PUBLIC_ROUND_SECONDS_TEST ?? 10,
+);
 
 export default function PlayPage() {
   const router = useRouter();
   const [token, setToken] = useState<string | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
   const [lobby, setLobby] = useState<Lobby | null>(null);
   const [round, setRound] = useState<Round | null>(null);
   const [guessText, setGuessText] = useState("");
   const [lastGuess, setLastGuess] = useState<string | null>(null);
   const [scores, setScores] = useState<Score[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
     const session = loadSession();
     setToken(session.token);
+    setUsername(session.username);
     setLobby(session.lobby);
   }, []);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const iAmHost = useMemo(() => {
+    if (!username) return false;
+    return members.some((member) => member.username === username && member.is_host);
+  }, [members, username]);
+
+  const secondsLeft = useMemo(() => {
+    if (!round?.round_started_at) return null;
+    const started = Date.parse(round.round_started_at);
+    if (Number.isNaN(started)) return null;
+    const elapsed = (nowMs - started) / 1000;
+    return Math.max(0, Math.ceil(ROUND_SECONDS - elapsed));
+  }, [round?.round_started_at, nowMs]);
 
   const refreshRound = useCallback(
     async (activeLobby: Lobby, activeToken: string) => {
@@ -64,6 +91,16 @@ export default function PlayPage() {
 
     async function pull() {
       try {
+        const summary = await api<Lobby>(`/lobbies/${lobby!.lobby_id}`, { token });
+        if (!cancelled) {
+          setLobby(summary);
+          saveLobby(summary);
+        }
+      } catch {
+        // Keep last lobby.
+      }
+
+      try {
         const nextRound = await api<Round>(`/lobbies/${lobby!.lobby_id}/round`, {
           token,
         });
@@ -87,6 +124,15 @@ export default function PlayPage() {
       } catch {
         // Keep last scores.
       }
+
+      try {
+        const rows = await api<Member[]>(`/lobbies/${lobby!.lobby_id}/members`, {
+          token,
+        });
+        if (!cancelled) setMembers(rows);
+      } catch {
+        // Keep last members.
+      }
     }
 
     void pull();
@@ -98,7 +144,7 @@ export default function PlayPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [token, lobby, router]);
+  }, [token, lobby?.lobby_id, lobby?.status, router]);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(true);
@@ -118,11 +164,16 @@ export default function PlayPage() {
     if (!lobby || !token) return;
     const guess = String(new FormData(event.currentTarget).get("guess_text") ?? "");
     void run("guessed", async () => {
-      const body = await api<{ guess_id: number; score: number }>(
+      const body = await api<{ guess_id: number; score: number; role: string }>(
         `/lobbies/${lobby.lobby_id}/guesses`,
         { method: "POST", token, body: { guess_text: guess } },
       );
-      setLastGuess(`score ${body.score}`);
+      setLastGuess(
+        body.role === "target"
+          ? `answer locked · score ${body.score}`
+          : `score ${body.score}`,
+      );
+      await refreshRound(lobby, token);
       await refreshScores(lobby, token);
     });
   }
@@ -134,7 +185,7 @@ export default function PlayPage() {
         `/lobbies/${lobby.lobby_id}/advance`,
         { method: "POST", token },
       );
-      const next = { ...lobby, status: body.status };
+      const next = { ...lobby, status: body.status, current_round: body.current_round };
       setLobby(next);
       saveLobby(next);
       setLastGuess(null);
@@ -166,6 +217,12 @@ export default function PlayPage() {
     );
   }
 
+  const guessDisabled =
+    busy ||
+    lobby.status !== "playing" ||
+    !round ||
+    (round.awaiting_target && !round.you_are_target);
+
   return (
     <Shell
       title="Play"
@@ -174,29 +231,53 @@ export default function PlayPage() {
     >
       <fieldset disabled={busy || lobby.status !== "playing"}>
         <legend>Round</legend>
-        {round ? (
+        {secondsLeft !== null ? (
           <p>
-            round {round.round_number}: {round.question}
+            timer {secondsLeft}s
+            {secondsLeft === 0 ? " · waiting for host" : ""}
           </p>
+        ) : null}
+        {round ? (
+          <>
+            <p>
+              round {round.round_number}: {round.question}
+            </p>
+            <p>
+              about {round.target_username}
+              {round.you_are_target ? " · you are the target" : ""}
+              {round.awaiting_target
+                ? " · waiting for their answer"
+                : " · guessing open"}
+            </p>
+          </>
         ) : (
           <p>Loading question…</p>
         )}
         <form onSubmit={onGuess}>
           <label>
-            guess
+            {round?.you_are_target && round.awaiting_target ? "your answer" : "guess"}
             <input
               name="guess_text"
               value={guessText}
               onChange={(event) => setGuessText(event.target.value)}
               required
+              disabled={guessDisabled}
             />
           </label>
-          <button type="submit">Submit guess</button>
+          <button type="submit" disabled={guessDisabled}>
+            {round?.you_are_target && round.awaiting_target
+              ? "Lock answer"
+              : "Submit guess"}
+          </button>
         </form>
         {lastGuess ? <p>{lastGuess}</p> : null}
-        <button type="button" onClick={onAdvance}>
-          Advance (host)
-        </button>
+        {iAmHost ? (
+          <button type="button" onClick={onAdvance}>
+            Advance (host)
+          </button>
+        ) : (
+          <p>Only the leader can advance.</p>
+        )}
       </fieldset>
       <fieldset disabled={busy}>
         <legend>Scores</legend>

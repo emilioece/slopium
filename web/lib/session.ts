@@ -35,6 +35,10 @@ export function saveLobby(lobby: Lobby): void {
   window.localStorage.setItem(LOBBY, JSON.stringify(lobby));
 }
 
+export function clearLobby(): void {
+  window.localStorage.removeItem(LOBBY);
+}
+
 export function clearSession(): void {
   window.localStorage.removeItem(TOKEN);
   window.localStorage.removeItem(USERNAME);

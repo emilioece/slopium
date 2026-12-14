@@ -77,7 +77,17 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     current = client.get(f"/lobbies/{lobby_id}/round", headers=host)
     assert current.status_code == 200
     body = current.json()
-    assert set(body) == {"round_number", "question_id", "question"}
+    assert {
+        "round_number",
+        "question_id",
+        "question",
+        "target_user_id",
+        "target_username",
+        "you_are_target",
+        "awaiting_target",
+        "round_started_at",
+    } <= set(body)
+    assert body["awaiting_target"] is False
     with connect(database_url) as conn:
         answers = [
             row.answer_text
@@ -279,3 +289,117 @@ def test_taken_room_code_is_retried(monkeypatch, database_url):
     )
     assert scores.status_code == 200
     assert [row["username"] for row in scores.json()] == ["retry-host"]
+
+
+def test_leave_reassigns_host_and_deletes_empty_lobby(monkeypatch, database_url):
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "leave-host")
+    guest = _register(client, "leave-guest")
+
+    created = client.post("/lobbies", headers=host)
+    lobby_id = created.json()["lobby_id"]
+    room_code = created.json()["room_code"]
+    client.post("/lobbies/join", headers=guest, json={"room_code": room_code})
+
+    summary = client.get(f"/lobbies/{lobby_id}", headers=guest)
+    assert summary.status_code == 200
+    assert summary.json()["status"] == "waiting"
+    assert summary.json()["host_user_id"] is not None
+
+    left_host = client.post(f"/lobbies/{lobby_id}/leave", headers=host)
+    assert left_host.status_code == 200
+    assert left_host.json()["left"] is True
+    assert left_host.json()["lobby_deleted"] is False
+    assert left_host.json()["new_host_user_id"] is not None
+
+    members = client.get(f"/lobbies/{lobby_id}/members", headers=guest)
+    assert [row["username"] for row in members.json()] == ["leave-guest"]
+    assert members.json()[0]["is_host"] is True
+
+    left_guest = client.post(f"/lobbies/{lobby_id}/leave", headers=guest)
+    assert left_guest.status_code == 200
+    assert left_guest.json()["lobby_deleted"] is True
+
+    gone = client.get(f"/lobbies/{lobby_id}", headers=guest)
+    assert gone.status_code in (403, 404)
+
+
+def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_url):
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "friend-host")
+    guest = _register(client, "friend-guest")
+
+    created = client.post("/lobbies", headers=host)
+    lobby_id = created.json()["lobby_id"]
+    client.post(
+        "/lobbies/join",
+        headers=guest,
+        json={"room_code": created.json()["room_code"]},
+    )
+
+    alone = client.post("/lobbies", headers=host)
+    alone_id = alone.json()["lobby_id"]
+    alone_start = client.post(
+        f"/lobbies/{alone_id}/start",
+        headers=host,
+        json={"mode": "friend"},
+    )
+    assert alone_start.status_code == 409
+
+    started = client.post(
+        f"/lobbies/{lobby_id}/start",
+        headers=host,
+        json={"mode": "friend"},
+    )
+    assert started.status_code == 200
+    assert started.json()["mode"] == "friend"
+    assert started.json()["current_round"] == 1
+
+    host_round = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
+    guest_round = client.get(f"/lobbies/{lobby_id}/round", headers=guest).json()
+    assert host_round["awaiting_target"] is True
+    assert guest_round["awaiting_target"] is True
+    assert "{player}" not in host_round["question"]
+    assert host_round["round_started_at"]
+    assert host_round["you_are_target"] != guest_round["you_are_target"]
+
+    target_headers = host if host_round["you_are_target"] else guest
+    other_headers = guest if host_round["you_are_target"] else host
+
+    blocked = client.post(
+        f"/lobbies/{lobby_id}/guesses",
+        headers=other_headers,
+        json={"guess_text": "too early"},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"] == "waiting for target to answer"
+
+    locked = client.post(
+        f"/lobbies/{lobby_id}/guesses",
+        headers=target_headers,
+        json={"guess_text": "tacos"},
+    )
+    assert locked.status_code == 201
+    assert locked.json()["score"] == 100
+    assert locked.json()["role"] == "target"
+
+    open_round = client.get(f"/lobbies/{lobby_id}/round", headers=other_headers).json()
+    assert open_round["awaiting_target"] is False
+
+    scored = client.post(
+        f"/lobbies/{lobby_id}/guesses",
+        headers=other_headers,
+        json={"guess_text": "tacos"},
+    )
+    assert scored.status_code == 201
+    assert scored.json()["score"] == 100
+    assert scored.json()["role"] == "guesser"
+
+    advanced = client.post(f"/lobbies/{lobby_id}/advance", headers=host)
+    assert advanced.status_code == 200
+    assert advanced.json()["status"] == "playing"
+    assert advanced.json()["current_round"] == 2
+
+    round_two = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
+    assert round_two["round_number"] == 2
+    assert round_two["awaiting_target"] is True
