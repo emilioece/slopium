@@ -33,12 +33,17 @@ from app.queries import (
     scoreboard,
     set_current_round,
     set_host,
+    touch_round_started_at,
     update_lobby_settings,
 )
 from app.rooms import new_room_code
 from app.scoring import score_guess
 
 router = APIRouter()
+
+# Target locks their answer in this window; everyone else guesses in the next.
+ANSWER_SECONDS = 10
+GUESS_SECONDS = 15
 
 RoundSeconds = Literal[5, 10, 15]
 
@@ -68,7 +73,10 @@ class SettingsRequest(BaseModel):
     round_seconds: RoundSeconds = 10
     max_rounds: int = Field(default=5, ge=1, le=20)
     model_config = ConfigDict(
-        json_schema_extra={"examples": [{"round_seconds": 15, "max_rounds": 8}]}
+        json_schema_extra={
+            "examples": [{"max_rounds": 8}],
+            "description": "Phase timers are fixed (10s answer, 15s guess). round_seconds is kept for older clients.",
+        }
     )
 
 
@@ -98,6 +106,8 @@ class RoundView(BaseModel):
     you_are_target: bool
     awaiting_target: bool
     round_started_at: datetime
+    answer_seconds: int
+    guess_seconds: int
     round_seconds: int
 
 
@@ -408,6 +418,8 @@ def get_round(
     if row is None:
         raise HTTPException(status_code=409, detail="current round is missing")
     answers = accepted_answers(conn, row.question_id, row.target_user_id)
+    awaiting_target = len(answers) == 0
+    phase_seconds = ANSWER_SECONDS if awaiting_target else GUESS_SECONDS
     started = row.round_started_at
     if started is not None and started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
@@ -418,9 +430,11 @@ def get_round(
         "target_user_id": row.target_user_id,
         "target_username": row.target_username,
         "you_are_target": row.target_user_id == user_id,
-        "awaiting_target": len(answers) == 0,
+        "awaiting_target": awaiting_target,
         "round_started_at": started,
-        "round_seconds": lobby.round_seconds,
+        "answer_seconds": ANSWER_SECONDS,
+        "guess_seconds": GUESS_SECONDS,
+        "round_seconds": phase_seconds,
     }
 
 
@@ -464,11 +478,19 @@ def guess(
                 detail="waiting for target to answer",
             )
         insert_answer(conn, row.question_id, user_id, body.guess_text)
-        score = 100.0
+        # Start the guess-phase clock for everyone else.
+        touch_round_started_at(conn, lobby_id, row.round_number)
+        # Record the lock with no points; the subject does not guess this round.
+        score = 0.0
         role: Literal["target", "guesser"] = "target"
     else:
+        if is_target:
+            raise HTTPException(
+                status_code=409,
+                detail="target cannot guess this round",
+            )
         score = score_guess(body.guess_text, answers)
-        role = "target" if is_target else "guesser"
+        role = "guesser"
 
     try:
         guess_id = insert_guess(

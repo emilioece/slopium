@@ -37,15 +37,19 @@ export default function PlayPage() {
     return members.some((member) => member.username === username && member.is_host);
   }, [members, username]);
 
-  const roundSeconds = round?.round_seconds ?? lobby?.round_seconds ?? 10;
+  const phaseSeconds = useMemo(() => {
+    if (!round) return 15;
+    if (round.awaiting_target) return round.answer_seconds ?? 10;
+    return round.guess_seconds ?? round.round_seconds ?? 15;
+  }, [round]);
 
   const secondsLeft = useMemo(() => {
     if (!nowMs || !round?.round_started_at) return null;
     const started = Date.parse(round.round_started_at);
     if (Number.isNaN(started)) return null;
     const elapsed = (nowMs - started) / 1000;
-    return Math.max(0, Math.ceil(roundSeconds - elapsed));
-  }, [round, nowMs, roundSeconds]);
+    return Math.max(0, Math.ceil(phaseSeconds - elapsed));
+  }, [round, nowMs, phaseSeconds]);
 
   const gameOver = lobby?.status === "done";
 
@@ -237,11 +241,23 @@ export default function PlayPage() {
     );
   }
 
+  const targetWaiting =
+    Boolean(round?.you_are_target) && round != null && !round.awaiting_target;
   const guessDisabled =
     busy ||
     lobby.status !== "playing" ||
     !round ||
-    (round.awaiting_target && !round.you_are_target);
+    targetWaiting ||
+    (round.awaiting_target && !round.you_are_target) ||
+    (!round.awaiting_target && round.you_are_target);
+
+  const timerLabel = round?.awaiting_target
+    ? secondsLeft === 0
+      ? "time’s up · waiting for answer"
+      : "seconds to answer"
+    : secondsLeft === 0
+      ? "time’s up · waiting for host"
+      : "seconds to guess";
 
   return (
     <Shell
@@ -269,43 +285,51 @@ export default function PlayPage() {
           aria-live="polite"
         >
           <span className={styles.timerValue}>{secondsLeft}</span>
-          <span className={styles.timerMeta}>
-            {secondsLeft === 0 ? "time’s up · waiting for host" : "seconds left"}
-          </span>
+          <span className={styles.timerMeta}>{timerLabel}</span>
         </p>
       ) : null}
       {!gameOver && round ? (
         <p className={styles.about}>
           about {round.target_username}
           {round.you_are_target ? " · you are the target" : ""}
-          {round.awaiting_target ? " · waiting for their answer" : " · guessing open"}
+          {round.awaiting_target
+            ? " · waiting for their answer"
+            : round.you_are_target
+              ? " · answer locked · sit this guess out"
+              : " · guessing open"}
         </p>
       ) : null}
       {!gameOver && !round ? <p className={styles.prose}>loading question…</p> : null}
       {!gameOver ? (
         <>
-          <form className={styles.form} onSubmit={onGuess}>
-            <label className={styles.field}>
-              <span className={styles.label}>
-                {round?.you_are_target && round.awaiting_target ? "your answer" : "guess"}
-              </span>
-              <input
-                className={styles.control}
-                name="guess_text"
-                value={guessText}
-                onChange={(event) => setGuessText(event.target.value)}
-                required
-                disabled={guessDisabled}
-              />
-            </label>
-            <div className={styles.actions}>
-              <button className={styles.primary} type="submit" disabled={guessDisabled}>
-                {round?.you_are_target && round.awaiting_target
-                  ? "lock answer"
-                  : "submit guess"}
-              </button>
-            </div>
-          </form>
+          {targetWaiting ? (
+            <p className={styles.prose}>
+              your answer is locked. others are guessing — you can’t guess about yourself.
+            </p>
+          ) : (
+            <form className={styles.form} onSubmit={onGuess}>
+              <label className={styles.field}>
+                <span className={styles.label}>
+                  {round?.you_are_target && round.awaiting_target ? "your answer" : "guess"}
+                </span>
+                <input
+                  className={styles.control}
+                  name="guess_text"
+                  value={guessText}
+                  onChange={(event) => setGuessText(event.target.value)}
+                  required
+                  disabled={guessDisabled}
+                />
+              </label>
+              <div className={styles.actions}>
+                <button className={styles.primary} type="submit" disabled={guessDisabled}>
+                  {round?.you_are_target && round.awaiting_target
+                    ? "lock answer"
+                    : "submit guess"}
+                </button>
+              </div>
+            </form>
+          )}
           {lastGuess ? <p className={styles.result}>{lastGuess}</p> : null}
           {iAmHost ? (
             <div className={styles.actions}>

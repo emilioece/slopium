@@ -20,6 +20,8 @@ export type Round = {
   you_are_target: boolean;
   awaiting_target: boolean;
   round_started_at: string;
+  answer_seconds: number;
+  guess_seconds: number;
   round_seconds: number;
 };
 

@@ -80,11 +80,11 @@ Open http://127.0.0.1:8000/docs. http://127.0.0.1:8000/ redirects there.
 2. Log each user in with `POST /login`. Send the token on later requests as `Authorization: Bearer <token>`. A missing token gets 403. An invalid token gets 401. Tokens expire after 12 hours.
 3. Create a lobby as the host with `POST /lobbies`. The response includes an 8-character room code. The host is a member. Defaults are `round_seconds=10` and `max_rounds=5`.
 4. Join as the other user with `POST /lobbies/join` and `{"room_code": "<code>"}`. The lobby has to still be `waiting`. Joining again returns the same lobby.
-5. Optionally set host options with `PATCH /lobbies/{id}/settings` and `{"round_seconds": 5|10|15, "max_rounds": 1..20}` while still `waiting`.
+5. Optionally set host options with `PATCH /lobbies/{id}/settings` and `{"max_rounds": 1..20}` while still `waiting`. Timers are fixed: **10s** for the target to answer, **15s** for everyone else to guess.
 6. Read `GET /lobbies/{id}/members` as a member. Each row is a username, whether they are the host, and when they joined. Scores are not included.
 7. Start the lobby as the host with `POST /lobbies/{id}/start`. This schedules up to `max_rounds` questions. `scripts.load_demo` is one way to load the professor set.
-8. Read `GET /lobbies/{id}/round`. The response is the question plus `round_seconds` for the client countdown.
-9. Submit a guess with `POST /lobbies/{id}/guesses`. Only members can guess. An exact accepted answer scores 100. A different guess scores less. A second guess in the same round is rejected.
+8. Read `GET /lobbies/{id}/round`. The response includes `answer_seconds` (10), `guess_seconds` (15), and `round_seconds` for the active phase.
+9. Submit with `POST /lobbies/{id}/guesses`. In friend mode the target locks an answer first (0 points), then other members guess. The target cannot guess about themselves. An exact accepted answer scores 100. A second guess in the same round is rejected.
 10. Advance rounds as the host with `POST /lobbies/{id}/advance`. After the last round the status is `done`.
 11. Host can return everyone to the waiting room with `POST /lobbies/{id}/restart` when status is `done`. Anyone can `POST /lobbies/{id}/leave`.
 12. Read `GET /lobbies/{id}/scores`. Each row is a member and the sum of that member's guess scores, sorted by username.

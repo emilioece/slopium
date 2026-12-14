@@ -23,7 +23,6 @@ export default function LobbyPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"friend" | "professor">("friend");
-  const [roundSeconds, setRoundSeconds] = useState<5 | 10 | 15>(10);
   const [maxRounds, setMaxRounds] = useState(5);
   const [assumeHost, setAssumeHost] = useState(false);
 
@@ -72,9 +71,6 @@ export default function LobbyPage() {
         const summary = await api<Lobby>(`/lobbies/${lobbyId}`, { token });
         if (cancelled) return;
         saveLobby(summary);
-        if (summary.round_seconds === 5 || summary.round_seconds === 10 || summary.round_seconds === 15) {
-          setRoundSeconds(summary.round_seconds);
-        }
         if (typeof summary.max_rounds === "number") {
           setMaxRounds(summary.max_rounds);
         }
@@ -125,9 +121,6 @@ export default function LobbyPage() {
       const body = await api<Lobby>("/lobbies", { method: "POST", token });
       setAssumeHost(true);
       setRoomCode(body.room_code);
-      setRoundSeconds(
-        body.round_seconds === 5 || body.round_seconds === 15 ? body.round_seconds : 10,
-      );
       setMaxRounds(body.max_rounds ?? 5);
       saveLobby(body);
       if (token) await refreshMembers(body, token);
@@ -160,7 +153,7 @@ export default function LobbyPage() {
       const settings = await api<Lobby>(`/lobbies/${lobby.lobby_id}/settings`, {
         method: "PATCH",
         token,
-        body: { round_seconds: roundSeconds, max_rounds: maxRounds },
+        body: { max_rounds: maxRounds },
       });
       saveLobby(settings);
       await api<{
@@ -246,7 +239,7 @@ export default function LobbyPage() {
           <p className={styles.prose}>
             mode: {mode === "friend" ? "friend (about a player)" : "professor (seeded q&a)"}
             {" · "}
-            {roundSeconds}s timer · {maxRounds} rounds
+            10s to answer · 15s to guess · {maxRounds} rounds
             {iAmHost ? "" : " · set by the leader"}
           </p>
           {iAmHost ? (
@@ -263,21 +256,6 @@ export default function LobbyPage() {
                 >
                   <option value="friend">friend — fav food / about a player</option>
                   <option value="professor">professor — seeded q&a</option>
-                </select>
-              </label>
-              <label className={styles.field}>
-                <span className={styles.label}>round timer</span>
-                <select
-                  className={styles.control}
-                  value={roundSeconds}
-                  onChange={(event) =>
-                    setRoundSeconds(Number(event.target.value) as 5 | 10 | 15)
-                  }
-                  disabled={busy}
-                >
-                  <option value={5}>5 seconds</option>
-                  <option value={10}>10 seconds</option>
-                  <option value={15}>15 seconds</option>
                 </select>
               </label>
               <label className={styles.field}>
