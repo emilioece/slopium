@@ -147,6 +147,19 @@ export default function LobbyPage() {
     });
   }
 
+  function onSaveRounds(nextRounds: number) {
+    setMaxRounds(nextRounds);
+    if (!lobby || !token || !iAmHost) return;
+    void run("rounds updated", async () => {
+      const settings = await api<Lobby>(`/lobbies/${lobby.lobby_id}/settings`, {
+        method: "PATCH",
+        token,
+        body: { max_rounds: nextRounds },
+      });
+      saveLobby(settings);
+    });
+  }
+
   function onStart() {
     if (!lobby) return;
     void run("started", async () => {
@@ -237,13 +250,14 @@ export default function LobbyPage() {
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>waiting room</h2>
           <p className={styles.prose}>
-            mode: {mode === "friend" ? "friend (about a player)" : "professor (seeded q&a)"}
+            10s to answer · 15s to guess
             {" · "}
-            10s to answer · 15s to guess · {maxRounds} rounds
+            {maxRounds} round{maxRounds === 1 ? "" : "s"}
             {iAmHost ? "" : " · set by the leader"}
           </p>
           {iAmHost ? (
             <>
+              <h2 className={styles.sectionTitle}>lobby settings</h2>
               <label className={styles.field}>
                 <span className={styles.label}>mode</span>
                 <select
@@ -259,20 +273,23 @@ export default function LobbyPage() {
                 </select>
               </label>
               <label className={styles.field}>
-                <span className={styles.label}>rounds</span>
+                <span className={styles.label}>number of rounds</span>
                 <select
                   className={styles.control}
                   value={maxRounds}
-                  onChange={(event) => setMaxRounds(Number(event.target.value))}
+                  onChange={(event) => onSaveRounds(Number(event.target.value))}
                   disabled={busy}
                 >
-                  {[3, 5, 8, 10, 12, 15].map((n) => (
+                  {[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((n) => (
                     <option key={n} value={n}>
-                      {n} rounds
+                      {n} round{n === 1 ? "" : "s"}
                     </option>
                   ))}
                 </select>
               </label>
+              <p className={styles.codeMeta}>
+                change rounds anytime before start — everyone stays in this lobby.
+              </p>
               <div className={styles.actions}>
                 <button className={styles.primary} type="button" onClick={onStart} disabled={busy}>
                   start game
@@ -280,7 +297,9 @@ export default function LobbyPage() {
               </div>
             </>
           ) : (
-            <p className={styles.prose}>waiting for the leader to start…</p>
+            <p className={styles.prose}>
+              waiting for the leader to set rounds and start…
+            </p>
           )}
           <div className={styles.actions}>
             <button className={styles.quiet} type="button" onClick={onLeave} disabled={busy}>

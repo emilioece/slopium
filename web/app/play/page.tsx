@@ -193,7 +193,7 @@ export default function PlayPage() {
     });
   }
 
-  function onPlayAgain() {
+  function onBackToLobby() {
     if (!lobby || !token) return;
     void run("back to lobby", async () => {
       const summary = await api<Lobby>(`/lobbies/${lobby.lobby_id}/restart`, {
@@ -273,8 +273,8 @@ export default function PlayPage() {
         <p className={styles.prose}>
           final scores below.
           {iAmHost
-            ? " start again to return everyone to the lobby."
-            : " waiting for the leader to start again, or leave."}
+            ? " go back to the lobby to change rounds, mode, and start another game."
+            : " waiting for the leader to return everyone to the lobby, or leave."}
         </p>
       ) : null}
       {!gameOver && secondsLeft !== null ? (
@@ -376,12 +376,14 @@ export default function PlayPage() {
             <button
               className={styles.primary}
               type="button"
-              onClick={onPlayAgain}
+              onClick={onBackToLobby}
               disabled={busy}
             >
-              start again
+              back to lobby
             </button>
-          ) : null}
+          ) : (
+            <p className={styles.prose}>leader will send everyone back to the lobby…</p>
+          )}
           <button
             className={styles.quiet}
             type="button"
