@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { clearLobby, loadSession, saveLobby } from "../../lib/session";
 import type { Lobby, Member } from "../../lib/types";
 import { Shell } from "../shell";
+import styles from "../page.module.css";
 
 export default function LobbyPage() {
   const router = useRouter();
@@ -18,6 +19,7 @@ export default function LobbyPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"friend" | "professor">("friend");
+  const [assumeHost, setAssumeHost] = useState(false);
 
   useEffect(() => {
     const session = loadSession();
@@ -31,8 +33,10 @@ export default function LobbyPage() {
 
   const iAmHost = useMemo(() => {
     if (!username) return false;
-    return members.some((member) => member.username === username && member.is_host);
-  }, [members, username]);
+    const self = members.find((member) => member.username === username);
+    if (self) return self.is_host;
+    return assumeHost;
+  }, [members, username, assumeHost]);
 
   const goPlay = useCallback(
     (active: Lobby) => {
@@ -120,6 +124,7 @@ export default function LobbyPage() {
   function onHost() {
     void run("hosted lobby", async () => {
       const body = await api<Lobby>("/lobbies", { method: "POST", token });
+      setAssumeHost(true);
       setLobby(body);
       setRoomCode(body.room_code);
       saveLobby(body);
@@ -136,6 +141,7 @@ export default function LobbyPage() {
         token,
         body: { room_code: code },
       });
+      setAssumeHost(false);
       setLobby(body);
       setRoomCode(body.room_code);
       saveLobby(body);
@@ -168,6 +174,7 @@ export default function LobbyPage() {
     if (!lobby) return;
     void run("left lobby", async () => {
       await api(`/lobbies/${lobby.lobby_id}/leave`, { method: "POST", token });
+      setAssumeHost(false);
       setLobby(null);
       setMembers([]);
       setRoomCode("");
@@ -177,8 +184,8 @@ export default function LobbyPage() {
 
   if (!token) {
     return (
-      <Shell title="Lobby" status="not signed in">
-        <p>
+      <Shell title="Lobby" status="Sign in to host or join a room.">
+        <p className={styles.prose}>
           <Link href="/">Log in</Link> first.
         </p>
       </Shell>
@@ -188,83 +195,105 @@ export default function LobbyPage() {
   return (
     <Shell
       title="Lobby"
-      status={
-        lobby
-          ? `lobby ${lobby.lobby_id} · code ${lobby.room_code} · ${lobby.status}`
-          : "no lobby yet"
-      }
+      status={lobby ? `Lobby ${lobby.lobby_id} · ${lobby.status}` : "Host a room or join with a code."}
       message={message}
     >
-      <fieldset disabled={busy}>
-        <legend>Join</legend>
-        <button type="button" onClick={onHost}>
-          Host lobby
-        </button>
-        <form onSubmit={onJoin}>
-          <label>
-            room code
+      {lobby ? (
+        <div className={styles.codePlate}>
+          <p className={styles.codeLabel}>Room code</p>
+          <p className={styles.codeValue}>{lobby.room_code}</p>
+          <p className={styles.codeMeta}>Share this so friends can join.</p>
+        </div>
+      ) : null}
+
+      {!lobby ? (
+        <form className={styles.form} onSubmit={onJoin}>
+          <div className={styles.actions}>
+            <button className={styles.primary} type="button" onClick={onHost} disabled={busy}>
+              Host lobby
+            </button>
+          </div>
+          <label className={styles.field}>
+            <span className={styles.label}>Room code</span>
             <input
+              className={`${styles.control} ${styles.codeInput}`}
               name="room_code"
               value={roomCode}
               onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
               minLength={8}
               maxLength={8}
               required
+              disabled={busy}
             />
           </label>
-          <button type="submit">Join lobby</button>
-        </form>
-      </fieldset>
-      <fieldset disabled={busy || !lobby}>
-        <legend>Waiting room</legend>
-        {iAmHost ? (
-          <>
-            <label>
-              mode
-              <select
-                value={mode}
-                onChange={(event) =>
-                  setMode(event.target.value === "professor" ? "professor" : "friend")
-                }
-              >
-                <option value="friend">friend (fav food / {"{player}"})</option>
-                <option value="professor">professor (seeded Q&A)</option>
-              </select>
-            </label>
-            <button type="button" onClick={onStart}>
-              Start (host)
+          <div className={styles.actions}>
+            <button className={styles.quiet} type="submit" disabled={busy}>
+              Join lobby
             </button>
-          </>
-        ) : (
-          <p>Waiting for the leader to start…</p>
-        )}
-        {lobby ? (
-          <button type="button" onClick={onLeave}>
-            Leave lobby
-          </button>
-        ) : null}
-        <div>
-          <p>
-            Players{lobby ? ` · ${members.length}` : ""}
-            {username ? ` · you are ${username}` : ""}
+          </div>
+        </form>
+      ) : (
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Waiting room</h2>
+          <p className={styles.prose}>
+            Mode: {mode === "friend" ? "Friend (about a player)" : "Professor (seeded Q&A)"}
+            {iAmHost ? "" : " · set by the leader"}
           </p>
-          {!lobby ? (
-            <p>Join or host a lobby to see who’s here.</p>
-          ) : members.length === 0 ? (
-            <p>Loading players…</p>
+          {iAmHost ? (
+            <>
+              <label className={styles.field}>
+                <span className={styles.label}>Mode</span>
+                <select
+                  className={styles.control}
+                  value={mode}
+                  onChange={(event) =>
+                    setMode(event.target.value === "professor" ? "professor" : "friend")
+                  }
+                  disabled={busy}
+                >
+                  <option value="friend">Friend — fav food / about a player</option>
+                  <option value="professor">Professor — seeded Q&A</option>
+                </select>
+              </label>
+              <div className={styles.actions}>
+                <button className={styles.primary} type="button" onClick={onStart} disabled={busy}>
+                  Start game
+                </button>
+              </div>
+            </>
           ) : (
-            <ul>
-              {members.map((member) => (
-                <li key={member.user_id}>
-                  {member.username}
-                  {member.is_host ? " — leader" : ""}
-                  {username && member.username === username ? " (you)" : ""}
-                </li>
-              ))}
-            </ul>
+            <p className={styles.prose}>Waiting for the leader to start…</p>
           )}
-        </div>
-      </fieldset>
+          <div className={styles.actions}>
+            <button className={styles.quiet} type="button" onClick={onLeave} disabled={busy}>
+              Leave lobby
+            </button>
+          </div>
+          <div>
+            <p className={styles.codeMeta}>
+              Players · {members.length}
+              {username ? ` · you are ${username}` : ""}
+            </p>
+            {members.length === 0 ? (
+              <p className={styles.prose}>Loading players…</p>
+            ) : (
+              <ul className={styles.people}>
+                {members.map((member) => (
+                  <li key={member.user_id} className={styles.person}>
+                    <span>
+                      {member.username}
+                      {username && member.username === username ? (
+                        <span className={styles.youMark}> you</span>
+                      ) : null}
+                    </span>
+                    {member.is_host ? <span className={styles.badge}>Leader</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
     </Shell>
   );
 }

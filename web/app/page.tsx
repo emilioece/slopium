@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api } from "../lib/api";
 import { loadSession, saveAuth } from "../lib/session";
 import { Shell } from "./shell";
+import styles from "./page.module.css";
 
 type Mode = "choose" | "login" | "register";
 
@@ -83,26 +84,32 @@ export default function Home() {
 
   if (signedInAs) {
     return (
-      <Shell title="Slopium" status={`Welcome back, ${signedInAs}.`}>
-        <p>
-          <Link href="/lobby">Go to lobby</Link>
-        </p>
+      <Shell title="Welcome back." status={`Signed in as ${signedInAs}.`}>
+        <div className={styles.actions}>
+          <Link className={styles.primary} href="/lobby">
+            Go to lobby
+          </Link>
+        </div>
       </Shell>
     );
   }
 
   if (mode === "choose") {
     return (
-      <Shell title="Slopium" status="Room-code guessing with your friends." message={message}>
-        <fieldset disabled={busy}>
-          <legend>Get started</legend>
-          <button type="button" onClick={() => setMode("login")}>
+      <Shell title="One guess a round." status="Room-code guessing with your friends." message={message}>
+        <div className={styles.actions}>
+          <button type="button" className={styles.primary} onClick={() => setMode("login")} disabled={busy}>
             Log in
           </button>
-          <button type="button" onClick={() => setMode("register")}>
+          <button
+            type="button"
+            className={styles.quiet}
+            onClick={() => setMode("register")}
+            disabled={busy}
+          >
             First time? Register
           </button>
-        </fieldset>
+        </div>
       </Shell>
     );
   }
@@ -111,51 +118,58 @@ export default function Home() {
 
   return (
     <Shell
-      title="Slopium"
-      status={isRegister ? "Create an account" : "Log in with your username"}
+      title={isRegister ? "Create an account" : "Log in"}
+      status={isRegister ? "A password is 8 characters or more." : "Use the username you registered."}
       message={message}
     >
-      <form onSubmit={isRegister ? onRegister : onLogin}>
-        <fieldset disabled={busy}>
-          <legend>{isRegister ? "Register" : "Log in"}</legend>
-          <label>
-            username
+      <form className={styles.form} onSubmit={isRegister ? onRegister : onLogin}>
+        <label className={styles.field}>
+          <span className={styles.label}>Username</span>
+          <input
+            className={styles.control}
+            name="username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            autoComplete="username"
+            required
+            disabled={busy}
+          />
+        </label>
+        <label className={styles.field}>
+          <span className={styles.label}>Password</span>
+          <input
+            className={styles.control}
+            name="password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={isRegister ? "new-password" : "current-password"}
+            minLength={8}
+            required
+            disabled={busy}
+          />
+        </label>
+        {isRegister ? (
+          <label className={styles.field}>
+            <span className={styles.label}>Date of birth (optional)</span>
             <input
-              name="username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-              required
+              className={styles.control}
+              name="date_of_birth"
+              type="date"
+              value={dateOfBirth}
+              onChange={(event) => setDateOfBirth(event.target.value)}
+              disabled={busy}
             />
           </label>
-          <label>
-            password
-            <input
-              name="password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={isRegister ? "new-password" : "current-password"}
-              minLength={8}
-              required
-            />
-          </label>
-          {isRegister ? (
-            <label>
-              date of birth (optional)
-              <input
-                name="date_of_birth"
-                type="date"
-                value={dateOfBirth}
-                onChange={(event) => setDateOfBirth(event.target.value)}
-              />
-            </label>
-          ) : null}
-          <button type="submit">{isRegister ? "Create account" : "Log in"}</button>
-          <button type="button" onClick={() => setMode("choose")}>
+        ) : null}
+        <div className={styles.actions}>
+          <button className={styles.primary} type="submit" disabled={busy}>
+            {isRegister ? "Create account" : "Log in"}
+          </button>
+          <button className={styles.quiet} type="button" onClick={() => setMode("choose")} disabled={busy}>
             Back
           </button>
-        </fieldset>
+        </div>
       </form>
     </Shell>
   );

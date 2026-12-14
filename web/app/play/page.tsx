@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { loadSession, saveLobby } from "../../lib/session";
 import type { Lobby, Member, Round, Score } from "../../lib/types";
 import { Shell } from "../shell";
+import styles from "../page.module.css";
 
 const ROUND_SECONDS = Number(
   process.env.NEXT_PUBLIC_ROUND_SECONDS ?? process.env.NEXT_PUBLIC_ROUND_SECONDS_TEST ?? 10,
@@ -45,12 +46,14 @@ export default function PlayPage() {
   }, [members, username]);
 
   const secondsLeft = useMemo(() => {
-    if (!round?.round_started_at) return null;
+    if (!nowMs || !round?.round_started_at) return null;
     const started = Date.parse(round.round_started_at);
     if (Number.isNaN(started)) return null;
     const elapsed = (nowMs - started) / 1000;
     return Math.max(0, Math.ceil(ROUND_SECONDS - elapsed));
   }, [round?.round_started_at, nowMs]);
+
+  const gameOver = lobby?.status === "done";
 
   const refreshRound = useCallback(
     async (activeLobby: Lobby, activeToken: string) => {
@@ -199,8 +202,8 @@ export default function PlayPage() {
 
   if (!token) {
     return (
-      <Shell title="Play" status="not signed in">
-        <p>
+      <Shell title="Play" status="Sign in to join a round.">
+        <p className={styles.prose}>
           <Link href="/">Log in</Link> first.
         </p>
       </Shell>
@@ -209,8 +212,8 @@ export default function PlayPage() {
 
   if (!lobby) {
     return (
-      <Shell title="Play" status="no lobby">
-        <p>
+      <Shell title="Play" status="No room yet.">
+        <p className={styles.prose}>
           <Link href="/lobby">Host or join</Link> first.
         </p>
       </Shell>
@@ -225,74 +228,111 @@ export default function PlayPage() {
 
   return (
     <Shell
-      title="Play"
-      status={`lobby ${lobby.lobby_id} code ${lobby.room_code} · ${lobby.status}`}
+      title={
+        gameOver ? "Game over" : (round?.question ?? "Play")
+      }
+      status={
+        lobby.status === "playing"
+          ? `Round ${round?.round_number ?? lobby.current_round ?? "—"} · ${lobby.room_code}`
+          : `${lobby.room_code} · ${lobby.status}`
+      }
       message={message}
     >
-      <fieldset disabled={busy || lobby.status !== "playing"}>
-        <legend>Round</legend>
-        {secondsLeft !== null ? (
-          <p>
-            timer {secondsLeft}s
-            {secondsLeft === 0 ? " · waiting for host" : ""}
-          </p>
-        ) : null}
-        {round ? (
-          <>
-            <p>
-              round {round.round_number}: {round.question}
-            </p>
-            <p>
-              about {round.target_username}
-              {round.you_are_target ? " · you are the target" : ""}
-              {round.awaiting_target
-                ? " · waiting for their answer"
-                : " · guessing open"}
-            </p>
-          </>
-        ) : (
-          <p>Loading question…</p>
-        )}
-        <form onSubmit={onGuess}>
-          <label>
-            {round?.you_are_target && round.awaiting_target ? "your answer" : "guess"}
-            <input
-              name="guess_text"
-              value={guessText}
-              onChange={(event) => setGuessText(event.target.value)}
-              required
-              disabled={guessDisabled}
-            />
-          </label>
-          <button type="submit" disabled={guessDisabled}>
-            {round?.you_are_target && round.awaiting_target
-              ? "Lock answer"
-              : "Submit guess"}
-          </button>
-        </form>
-        {lastGuess ? <p>{lastGuess}</p> : null}
-        {iAmHost ? (
-          <button type="button" onClick={onAdvance}>
-            Advance (host)
-          </button>
-        ) : (
-          <p>Only the leader can advance.</p>
-        )}
-      </fieldset>
-      <fieldset disabled={busy}>
-        <legend>Scores</legend>
+      {gameOver ? (
+        <p className={styles.prose}>Final scores below. Thanks for playing.</p>
+      ) : null}
+      {!gameOver && secondsLeft !== null ? (
+        <p
+          className={styles.timer}
+          data-done={secondsLeft === 0 ? "true" : "false"}
+          data-urgent={secondsLeft > 0 && secondsLeft <= 3 ? "true" : "false"}
+          aria-live="polite"
+        >
+          <span className={styles.timerValue}>{secondsLeft}</span>
+          <span className={styles.timerMeta}>
+            {secondsLeft === 0 ? "Time’s up · waiting for host" : "seconds left"}
+          </span>
+        </p>
+      ) : null}
+      {!gameOver && round ? (
+        <p className={styles.about}>
+          about {round.target_username}
+          {round.you_are_target ? " · you are the target" : ""}
+          {round.awaiting_target ? " · waiting for their answer" : " · guessing open"}
+        </p>
+      ) : null}
+      {!gameOver && !round ? <p className={styles.prose}>Loading question…</p> : null}
+      {!gameOver ? (
+        <>
+          <form className={styles.form} onSubmit={onGuess}>
+            <label className={styles.field}>
+              <span className={styles.label}>
+                {round?.you_are_target && round.awaiting_target ? "Your answer" : "Guess"}
+              </span>
+              <input
+                className={styles.control}
+                name="guess_text"
+                value={guessText}
+                onChange={(event) => setGuessText(event.target.value)}
+                required
+                disabled={guessDisabled}
+              />
+            </label>
+            <div className={styles.actions}>
+              <button className={styles.primary} type="submit" disabled={guessDisabled}>
+                {round?.you_are_target && round.awaiting_target
+                  ? "Lock answer"
+                  : "Submit guess"}
+              </button>
+            </div>
+          </form>
+          {lastGuess ? <p className={styles.result}>{lastGuess}</p> : null}
+          {iAmHost ? (
+            <div className={styles.actions}>
+              <button
+                className={styles.quiet}
+                type="button"
+                onClick={onAdvance}
+                disabled={busy || lobby.status !== "playing"}
+              >
+                Advance (host)
+              </button>
+            </div>
+          ) : (
+            <p className={styles.prose}>Only the leader can advance.</p>
+          )}
+        </>
+      ) : null}
+      <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>{gameOver ? "Final scores" : "Scores"}</h2>
         {scores.length === 0 ? (
-          <p>Loading scores…</p>
+          <p className={styles.prose}>Loading scores…</p>
         ) : (
-          <ul>
+          <ul className={styles.scores}>
             {scores.map((row) => (
-              <li key={row.user_id}>
-                {row.username}: {row.score}
+              <li
+                key={row.user_id}
+                className={`${styles.scoreRow} ${row.username === username ? styles.me : ""}`}
+              >
+                <span>
+                  {row.username}
+                  {row.username === username ? (
+                    <span className={styles.youMark}> you</span>
+                  ) : null}
+                </span>
+                <span className={styles.scoreValue}>{row.score}</span>
               </li>
             ))}
           </ul>
         )}
-      </fieldset>
+      </section>
+      {gameOver ? (
+        <div className={styles.actions}>
+          <Link className={styles.primary} href="/lobby">
+            Back to lobby
+          </Link>
+        </div>
+      ) : null}
     </Shell>
   );
 }
