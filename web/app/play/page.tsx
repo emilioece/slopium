@@ -40,13 +40,12 @@ export default function PlayPage() {
   }, [members, username]);
 
   const phaseSeconds = useMemo(() => {
-    if (!round) return 15;
-    if (round.awaiting_target) return round.answer_seconds ?? 10;
-    return round.guess_seconds ?? round.round_seconds ?? 15;
+    if (!round) return 30;
+    return round.guess_seconds ?? round.round_seconds ?? 30;
   }, [round]);
 
   const secondsLeft = useMemo(() => {
-    if (!nowMs || !round?.round_started_at) return null;
+    if (!nowMs || !round?.round_started_at || round.awaiting_target) return null;
     const started = Date.parse(round.round_started_at);
     if (Number.isNaN(started)) return null;
     const elapsed = (nowMs - started) / 1000;
@@ -253,13 +252,8 @@ export default function PlayPage() {
     (round.awaiting_target && !round.you_are_target) ||
     (!round.awaiting_target && round.you_are_target);
 
-  const timerLabel = round?.awaiting_target
-    ? secondsLeft === 0
-      ? "time’s up · waiting for answer"
-      : "seconds to answer"
-    : secondsLeft === 0
-      ? "time’s up · waiting for host"
-      : "seconds to guess";
+  const timerLabel =
+    secondsLeft === 0 ? "time’s up · waiting for host" : "seconds to guess";
 
   return (
     <Shell
@@ -333,6 +327,9 @@ export default function PlayPage() {
             </form>
           )}
           {lastGuess ? <p className={styles.result}>{lastGuess}</p> : null}
+          {round?.correct_answer ? (
+            <p className={styles.result}>answer: {round.correct_answer}</p>
+          ) : null}
           {iAmHost ? (
             <div className={styles.actions}>
               <button
