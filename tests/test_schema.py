@@ -55,6 +55,25 @@ def _guess(conn, user_id, lobby_id, text, score):
     )
 
 
+def test_rejects_invalid_round_seconds(db):
+    user_id = db.execute(
+        """
+        INSERT INTO Users (username, password_hash)
+        VALUES (%s, %s)
+        RETURNING user_id
+        """,
+        ("host", "hash"),
+    ).fetchone()[0]
+    with pytest.raises(psycopg.errors.CheckViolation):
+        db.execute(
+            """
+            INSERT INTO Lobby (room_code, host_user_id, round_seconds)
+            VALUES (%s, %s, %s)
+            """,
+            ("ROOMCODE", user_id, 7),
+        )
+
+
 def test_rejects_unknown_lobby_status(db):
     user_id = db.execute(
         """

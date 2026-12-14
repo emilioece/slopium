@@ -1,14 +1,9 @@
-import json
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import connect
 from app.main import app
 from scripts.load_demo import load_demo
-
-DEMO_PATH = Path(__file__).resolve().parents[1] / "demo" / "professor_qa.json"
 
 
 def _client(monkeypatch, database_url):
@@ -29,11 +24,6 @@ def _register(client, username):
     )
     assert logged_in.status_code == 200
     return {"Authorization": f"Bearer {logged_in.json()['access_token']}"}
-
-
-def _question_count() -> int:
-    demo = json.loads(DEMO_PATH.read_text(encoding="utf-8"))
-    return sum(len(topic["questions"]) for topic in demo["topics"])
 
 
 def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
@@ -86,7 +76,9 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
         "you_are_target",
         "awaiting_target",
         "round_started_at",
+        "round_seconds",
     } <= set(body)
+    assert body["round_seconds"] == 10
     assert body["awaiting_target"] is False
     with connect(database_url) as conn:
         answers = [
@@ -138,10 +130,12 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     guest_advance = client.post(f"/lobbies/{lobby_id}/advance", headers=guest)
     assert guest_advance.status_code == 403
 
-    question_count = _question_count()
+    summary = client.get(f"/lobbies/{lobby_id}", headers=host).json()
+    scheduled_rounds = summary["max_rounds"]
+    assert scheduled_rounds == 5
     seen = []
     finished = None
-    for _ in range(question_count):
+    for _ in range(scheduled_rounds):
         advanced = client.post(f"/lobbies/{lobby_id}/advance", headers=host)
         assert advanced.status_code == 200
         finished = advanced.json()
@@ -149,7 +143,7 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
             break
         seen.append(finished["current_round"])
     assert finished["status"] == "done"
-    assert seen == list(range(2, question_count + 1))
+    assert seen == list(range(2, scheduled_rounds + 1))
 
     scores = client.get(f"/lobbies/{lobby_id}/scores", headers=guest)
     assert scores.status_code == 200
@@ -403,3 +397,99 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
     round_two = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
     assert round_two["round_number"] == 2
     assert round_two["awaiting_target"] is True
+    assert round_two["round_seconds"] == 10
+
+
+def test_host_can_set_timer_rounds_and_restart_after_done(monkeypatch, database_url):
+    with connect(database_url) as conn:
+        load_demo(conn)
+
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "settings-host")
+    guest = _register(client, "settings-guest")
+
+    created = client.post("/lobbies", headers=host)
+    lobby_id = created.json()["lobby_id"]
+    assert created.json()["round_seconds"] == 10
+    assert created.json()["max_rounds"] == 5
+
+    guest_settings = client.patch(
+        f"/lobbies/{lobby_id}/settings",
+        headers=guest,
+        json={"round_seconds": 15, "max_rounds": 3},
+    )
+    assert guest_settings.status_code == 403
+
+    settings = client.patch(
+        f"/lobbies/{lobby_id}/settings",
+        headers=host,
+        json={"round_seconds": 15, "max_rounds": 3},
+    )
+    assert settings.status_code == 200
+    assert settings.json()["round_seconds"] == 15
+    assert settings.json()["max_rounds"] == 3
+
+    client.post(
+        "/lobbies/join",
+        headers=guest,
+        json={"room_code": created.json()["room_code"]},
+    )
+    started = client.post(
+        f"/lobbies/{lobby_id}/start",
+        headers=host,
+        json={"mode": "professor"},
+    )
+    assert started.status_code == 200
+
+    with connect(database_url) as conn:
+        scheduled = conn.execute(
+            "SELECT COUNT(*) FROM LobbyQuestions WHERE lobby_id = %s",
+            (lobby_id,),
+        ).fetchone()[0]
+    assert scheduled == 3
+
+    round_view = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
+    assert round_view["round_seconds"] == 15
+
+    for _ in range(3):
+        advanced = client.post(f"/lobbies/{lobby_id}/advance", headers=host)
+        assert advanced.status_code == 200
+        if advanced.json()["status"] == "done":
+            break
+    assert advanced.json()["status"] == "done"
+
+    guest_restart = client.post(f"/lobbies/{lobby_id}/restart", headers=guest)
+    assert guest_restart.status_code == 403
+
+    restarted = client.post(f"/lobbies/{lobby_id}/restart", headers=host)
+    assert restarted.status_code == 200
+    assert restarted.json()["status"] == "waiting"
+    assert restarted.json()["current_round"] is None
+    assert restarted.json()["round_seconds"] == 15
+    assert restarted.json()["max_rounds"] == 3
+
+    with connect(database_url) as conn:
+        left = conn.execute(
+            "SELECT COUNT(*) FROM LobbyQuestions WHERE lobby_id = %s",
+            (lobby_id,),
+        ).fetchone()[0]
+        guesses = conn.execute(
+            "SELECT COUNT(*) FROM Guesses WHERE lobby_id = %s",
+            (lobby_id,),
+        ).fetchone()[0]
+    assert left == 0
+    assert guesses == 0
+
+    members = client.get(f"/lobbies/{lobby_id}/members", headers=guest)
+    assert [row["username"] for row in members.json()] == [
+        "settings-host",
+        "settings-guest",
+    ]
+
+    again = client.post(
+        f"/lobbies/{lobby_id}/start",
+        headers=host,
+        json={"mode": "friend"},
+    )
+    assert again.status_code == 200
+    assert again.json()["status"] == "playing"

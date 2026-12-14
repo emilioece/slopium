@@ -4,14 +4,10 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
-import { saveLobby, useSession } from "../../lib/session";
+import { clearLobby, saveLobby, useSession } from "../../lib/session";
 import type { Lobby, Member, Round, Score } from "../../lib/types";
 import { Shell } from "../shell";
 import styles from "../page.module.css";
-
-const ROUND_SECONDS = Number(
-  process.env.NEXT_PUBLIC_ROUND_SECONDS ?? process.env.NEXT_PUBLIC_ROUND_SECONDS_TEST ?? 10,
-);
 
 export default function PlayPage() {
   const router = useRouter();
@@ -41,13 +37,15 @@ export default function PlayPage() {
     return members.some((member) => member.username === username && member.is_host);
   }, [members, username]);
 
+  const roundSeconds = round?.round_seconds ?? lobby?.round_seconds ?? 10;
+
   const secondsLeft = useMemo(() => {
     if (!nowMs || !round?.round_started_at) return null;
     const started = Date.parse(round.round_started_at);
     if (Number.isNaN(started)) return null;
     const elapsed = (nowMs - started) / 1000;
-    return Math.max(0, Math.ceil(ROUND_SECONDS - elapsed));
-  }, [round, nowMs]);
+    return Math.max(0, Math.ceil(roundSeconds - elapsed));
+  }, [round, nowMs, roundSeconds]);
 
   const gameOver = lobby?.status === "done";
 
@@ -85,8 +83,11 @@ export default function PlayPage() {
     async function pull() {
       try {
         const summary = await api<Lobby>(`/lobbies/${lobbyId}`, { token });
-        if (!cancelled) {
-          saveLobby(summary);
+        if (cancelled) return;
+        saveLobby(summary);
+        if (summary.status === "waiting") {
+          router.push("/lobby");
+          return;
         }
       } catch {
         // Keep last lobby.
@@ -188,6 +189,34 @@ export default function PlayPage() {
     });
   }
 
+  function onPlayAgain() {
+    if (!lobby || !token) return;
+    void run("back to lobby", async () => {
+      const summary = await api<Lobby>(`/lobbies/${lobby.lobby_id}/restart`, {
+        method: "POST",
+        token,
+      });
+      saveLobby(summary);
+      setRound(null);
+      setScores([]);
+      setLastGuess(null);
+      setGuessText("");
+      router.push("/lobby");
+    });
+  }
+
+  function onLeave() {
+    if (!lobby || !token) return;
+    void run("left lobby", async () => {
+      await api(`/lobbies/${lobby.lobby_id}/leave`, { method: "POST", token });
+      clearLobby();
+      setRound(null);
+      setScores([]);
+      setMembers([]);
+      router.push("/lobby");
+    });
+  }
+
   if (!token) {
     return (
       <Shell title="play" status="sign in to join a round.">
@@ -225,7 +254,12 @@ export default function PlayPage() {
       message={message}
     >
       {gameOver ? (
-        <p className={styles.prose}>final scores below. thanks for playing.</p>
+        <p className={styles.prose}>
+          final scores below.
+          {iAmHost
+            ? " start again to return everyone to the lobby."
+            : " waiting for the leader to start again, or leave."}
+        </p>
       ) : null}
       {!gameOver && secondsLeft !== null ? (
         <p
@@ -314,11 +348,37 @@ export default function PlayPage() {
       </section>
       {gameOver ? (
         <div className={styles.actions}>
-          <Link className={styles.primary} href="/lobby">
-            back to lobby
-          </Link>
+          {iAmHost ? (
+            <button
+              className={styles.primary}
+              type="button"
+              onClick={onPlayAgain}
+              disabled={busy}
+            >
+              start again
+            </button>
+          ) : null}
+          <button
+            className={styles.quiet}
+            type="button"
+            onClick={onLeave}
+            disabled={busy}
+          >
+            leave lobby
+          </button>
         </div>
-      ) : null}
+      ) : (
+        <div className={styles.actions}>
+          <button
+            className={styles.quiet}
+            type="button"
+            onClick={onLeave}
+            disabled={busy}
+          >
+            leave lobby
+          </button>
+        </div>
+      )}
     </Shell>
   );
 }

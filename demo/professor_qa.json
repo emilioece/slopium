@@ -12,6 +12,14 @@
         {
           "question": "What isolation anomaly reads data from a transaction that later rolls back?",
           "answers": ["dirty read"]
+        },
+        {
+          "question": "Which ACID property means committed data survives crashes?",
+          "answers": ["durability", "durable"]
+        },
+        {
+          "question": "What anomaly happens when a transaction reads the same row twice and sees different values?",
+          "answers": ["non-repeatable read", "nonrepeatable read"]
         }
       ]
     },
@@ -25,6 +33,35 @@
         {
           "question": "What attack inserts hostile SQL through unchecked input?",
           "answers": ["SQL injection"]
+        },
+        {
+          "question": "What normal form removes partial dependencies on a composite key?",
+          "answers": ["second normal form", "2NF"]
+        },
+        {
+          "question": "What key uniquely identifies a row and is chosen as the main identifier?",
+          "answers": ["primary key"]
+        }
+      ]
+    },
+    {
+      "topic_name": "Querying",
+      "questions": [
+        {
+          "question": "Which SQL clause filters rows before grouping?",
+          "answers": ["WHERE", "where"]
+        },
+        {
+          "question": "Which SQL clause filters groups after aggregation?",
+          "answers": ["HAVING", "having"]
+        },
+        {
+          "question": "What JOIN keeps only rows that match in both tables?",
+          "answers": ["inner join", "INNER JOIN"]
+        },
+        {
+          "question": "What index structure do many relational databases use by default?",
+          "answers": ["B-tree", "btree", "b tree"]
         }
       ]
     }

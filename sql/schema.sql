@@ -12,12 +12,17 @@ CREATE TABLE Users (
 -- host_user_id points at Users. The host's name is not copied here.
 -- current_round is null while the lobby is waiting. Once rounds exist, it
 -- must be a real (lobby_id, round_number) in LobbyQuestions.
+-- round_seconds and max_rounds are host settings for the next start.
 CREATE TABLE Lobby (
     lobby_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     room_code VARCHAR(8) NOT NULL UNIQUE,
     status VARCHAR(10) NOT NULL DEFAULT 'waiting'
         CHECK (status IN ('waiting', 'playing', 'done')),
     current_round INT,
+    round_seconds INT NOT NULL DEFAULT 10
+        CHECK (round_seconds IN (5, 10, 15)),
+    max_rounds INT NOT NULL DEFAULT 5
+        CHECK (max_rounds >= 1 AND max_rounds <= 20),
     host_user_id INT NOT NULL REFERENCES Users(user_id),
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );

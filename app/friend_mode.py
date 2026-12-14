@@ -11,7 +11,6 @@ from psycopg import Connection
 from app.queries import insert_round, list_member_ids
 
 FRIEND_PATH = Path(__file__).resolve().parents[1] / "demo" / "friend_questions.json"
-DEFAULT_FRIEND_ROUNDS = 2
 PLACEHOLDER = "{player}"
 
 
@@ -55,7 +54,7 @@ def schedule_friend_rounds(
     conn: Connection,
     lobby_id: int,
     *,
-    round_count: int = DEFAULT_FRIEND_ROUNDS,
+    round_count: int,
 ) -> int:
     members = list_member_ids(conn, lobby_id)
     if len(members) < 2:

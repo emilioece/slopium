@@ -11,7 +11,9 @@
         {"question": "What is {player}'s favorite movie?"},
         {"question": "What is {player}'s favorite song?"},
         {"question": "What is {player}'s favorite animal?"},
-        {"question": "What is {player}'s favorite place to hang out?"}
+        {"question": "What is {player}'s favorite place to hang out?"},
+        {"question": "What is {player}'s favorite season?"},
+        {"question": "What is {player}'s go-to comfort show?"}
       ]
     },
     {
@@ -21,7 +23,9 @@
         {"question": "What is one thing {player} would never eat?"},
         {"question": "What is {player}'s most controversial opinion?"},
         {"question": "What is {player}'s guilty pleasure?"},
-        {"question": "What app does {player} waste the most time on?"}
+        {"question": "What app does {player} waste the most time on?"},
+        {"question": "What trend does {player} refuse to participate in?"},
+        {"question": "Pineapple on pizza: what would {player} say?"}
       ]
     },
     {
@@ -31,7 +35,9 @@
         {"question": "Where does {player} want to travel next?"},
         {"question": "What is {player}'s biggest fear?"},
         {"question": "What is {player}'s most used catchphrase?"},
-        {"question": "If {player} were a character in a video game, what class would they be?"}
+        {"question": "If {player} were a character in a video game, what class would they be?"},
+        {"question": "What is {player}'s morning drink of choice?"},
+        {"question": "What skill does {player} wish they had overnight?"}
       ]
     },
     {
@@ -40,7 +46,9 @@
         {"question": "Who in this lobby would {player} call first in an emergency?"},
         {"question": "Who in this lobby does {player} argue with the most?"},
         {"question": "Who in this lobby would {player} trust with a secret?"},
-        {"question": "Who in this lobby is most likely to be late, according to {player}?"}
+        {"question": "Who in this lobby is most likely to be late, according to {player}?"},
+        {"question": "Who in this lobby would {player} pick for a road trip?"},
+        {"question": "Who in this lobby is most likely to survive a zombie apocalypse, according to {player}?"}
       ]
     }
   ]

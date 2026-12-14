@@ -167,7 +167,14 @@ def insert_answer(
 def find_lobby_by_code(conn: Connection, room_code: str):
     return conn.execute(
         """
-        SELECT lobby_id, room_code, status, current_round, host_user_id
+        SELECT
+            lobby_id,
+            room_code,
+            status,
+            current_round,
+            round_seconds,
+            max_rounds,
+            host_user_id
         FROM Lobby
         WHERE room_code = %s
         """,
@@ -178,12 +185,61 @@ def find_lobby_by_code(conn: Connection, room_code: str):
 def find_lobby(conn: Connection, lobby_id: int):
     return conn.execute(
         """
-        SELECT lobby_id, room_code, status, current_round, host_user_id
+        SELECT
+            lobby_id,
+            room_code,
+            status,
+            current_round,
+            round_seconds,
+            max_rounds,
+            host_user_id
         FROM Lobby
         WHERE lobby_id = %s
         """,
         (lobby_id,),
     ).fetchone()
+
+
+def update_lobby_settings(
+    conn: Connection,
+    lobby_id: int,
+    round_seconds: int,
+    max_rounds: int,
+) -> None:
+    conn.execute(
+        """
+        UPDATE Lobby
+        SET round_seconds = %s, max_rounds = %s
+        WHERE lobby_id = %s
+        """,
+        (round_seconds, max_rounds, lobby_id),
+    )
+
+
+def clear_lobby_rounds(conn: Connection, lobby_id: int) -> None:
+    """Drop guesses and scheduled rounds so the lobby can wait again."""
+    conn.execute(
+        """
+        UPDATE Lobby
+        SET current_round = NULL
+        WHERE lobby_id = %s
+        """,
+        (lobby_id,),
+    )
+    conn.execute("DELETE FROM Guesses WHERE lobby_id = %s", (lobby_id,))
+    conn.execute("DELETE FROM LobbyQuestions WHERE lobby_id = %s", (lobby_id,))
+
+
+def reset_lobby_to_waiting(conn: Connection, lobby_id: int) -> None:
+    clear_lobby_rounds(conn, lobby_id)
+    conn.execute(
+        """
+        UPDATE Lobby
+        SET status = 'waiting'
+        WHERE lobby_id = %s
+        """,
+        (lobby_id,),
+    )
 
 
 def list_members(conn: Connection, lobby_id: int):

@@ -18,6 +18,8 @@ Deploy Slopium for a live demo: **Vercel** serves the Next.js UI, one **EC2** bo
 
 Local `docker-compose.yml` is unchanged (dev on port 5433). Production uses `deploy/docker-compose.prod.yml` only.
 
+On redeploy, `deploy/init_db.sh` skips a full schema recreate when tables exist, then runs `sql/alter_lobby_settings.sql` so new Lobby columns (`round_seconds`, `max_rounds`) land on the live Postgres volume without wiping data.
+
 ## Required environment
 
 On the EC2 host, `deploy/.env` (created by `deploy/bootstrap.sh`):

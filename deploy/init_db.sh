@@ -25,12 +25,16 @@ PY
 
 python - <<'PY'
 import os
+from pathlib import Path
 
 import psycopg
 from psycopg import ClientCursor
 
 from scripts.apply_schema import apply_schema
 from scripts.load_demo import load_demo
+
+# Container WORKDIR is the repo root (see Dockerfile).
+alter_path = Path("sql/alter_lobby_settings.sql")
 
 url = os.environ["DATABASE_URL"]
 with psycopg.connect(url, cursor_factory=ClientCursor) as conn:
@@ -39,7 +43,8 @@ with psycopg.connect(url, cursor_factory=ClientCursor) as conn:
         print("applying schema...")
         apply_schema(conn)
     else:
-        print("schema already present; skipping apply_schema")
+        print("schema already present; applying lobby settings alter if needed")
+        conn.execute(alter_path.read_text(encoding="utf-8"))
     print("loading demo...")
     load_demo(conn)
 print("init complete")

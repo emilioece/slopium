@@ -20,6 +20,7 @@ export type Round = {
   you_are_target: boolean;
   awaiting_target: boolean;
   round_started_at: string;
+  round_seconds: number;
 };
 
 export type Lobby = {
@@ -27,5 +28,7 @@ export type Lobby = {
   room_code: string;
   status: string;
   current_round?: number | null;
+  round_seconds?: number;
+  max_rounds?: number;
   host_user_id?: number | null;
 };

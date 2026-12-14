@@ -1,3 +1,4 @@
+import random
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -28,14 +29,18 @@ from app.queries import (
     next_host_user_id,
     playable_questions,
     remove_member,
+    reset_lobby_to_waiting,
     scoreboard,
     set_current_round,
     set_host,
+    update_lobby_settings,
 )
 from app.rooms import new_room_code
 from app.scoring import score_guess
 
 router = APIRouter()
+
+RoundSeconds = Literal[5, 10, 15]
 
 
 class JoinRequest(BaseModel):
@@ -59,11 +64,21 @@ class StartRequest(BaseModel):
     )
 
 
+class SettingsRequest(BaseModel):
+    round_seconds: RoundSeconds = 10
+    max_rounds: int = Field(default=5, ge=1, le=20)
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"round_seconds": 15, "max_rounds": 8}]}
+    )
+
+
 class LobbySummary(BaseModel):
     lobby_id: int
     room_code: str
     status: str
     current_round: int | None = None
+    round_seconds: int = 10
+    max_rounds: int = 5
     host_user_id: int | None = None
 
 
@@ -83,6 +98,7 @@ class RoundView(BaseModel):
     you_are_target: bool
     awaiting_target: bool
     round_started_at: datetime
+    round_seconds: int
 
 
 class GuessResult(BaseModel):
@@ -133,14 +149,35 @@ def _require_member(conn: Connection, lobby_id: int, user_id: int) -> None:
         raise HTTPException(status_code=403, detail="not a member of this lobby")
 
 
+def _require_host(lobby, user_id: int) -> None:
+    if lobby.host_user_id != user_id:
+        raise HTTPException(status_code=403, detail="only the host can do that")
+
+
 def _summary(lobby) -> dict:
     return {
         "lobby_id": lobby.lobby_id,
         "room_code": lobby.room_code,
         "status": lobby.status,
         "current_round": lobby.current_round,
+        "round_seconds": lobby.round_seconds,
+        "max_rounds": lobby.max_rounds,
         "host_user_id": lobby.host_user_id,
     }
+
+
+def _schedule_professor_rounds(conn: Connection, lobby_id: int, max_rounds: int) -> int:
+    questions = list(playable_questions(conn))
+    if not questions:
+        raise HTTPException(
+            status_code=409, detail="no questions with answers are loaded"
+        )
+    picks = random.sample(questions, k=min(max_rounds, len(questions)))
+    for round_number, row in enumerate(picks, start=1):
+        insert_round(
+            conn, lobby_id, row.question_id, round_number, row.author_user_id
+        )
+    return len(picks)
 
 
 @router.post(
@@ -254,6 +291,57 @@ def leave_lobby(
     }
 
 
+@router.patch(
+    "/lobbies/{lobby_id}/settings",
+    response_model=LobbySummary,
+    responses={
+        401: {"description": "invalid token"},
+        403: {"description": "Not authenticated, or only the host can change settings"},
+        404: {"description": "lobby not found"},
+        409: {"description": "lobby is not waiting"},
+    },
+)
+def patch_lobby_settings(
+    lobby_id: int,
+    body: SettingsRequest,
+    conn: Connection = Depends(get_conn),
+    user_id: int = Depends(current_user_id),
+):
+    """Host sets timer and round count while the lobby is waiting."""
+    lobby = _lobby_or_404(conn, lobby_id)
+    _require_member(conn, lobby_id, user_id)
+    _require_host(lobby, user_id)
+    if lobby.status != "waiting":
+        raise HTTPException(status_code=409, detail="lobby is not waiting")
+    update_lobby_settings(conn, lobby_id, body.round_seconds, body.max_rounds)
+    return _summary(find_lobby(conn, lobby_id))
+
+
+@router.post(
+    "/lobbies/{lobby_id}/restart",
+    response_model=LobbySummary,
+    responses={
+        401: {"description": "invalid token"},
+        403: {"description": "Not authenticated, or only the host can restart"},
+        404: {"description": "lobby not found"},
+        409: {"description": "lobby is not finished"},
+    },
+)
+def restart_lobby(
+    lobby_id: int,
+    conn: Connection = Depends(get_conn),
+    user_id: int = Depends(current_user_id),
+):
+    """Host clears rounds/guesses and returns everyone to the waiting lobby."""
+    lobby = _lobby_or_404(conn, lobby_id)
+    _require_member(conn, lobby_id, user_id)
+    _require_host(lobby, user_id)
+    if lobby.status != "done":
+        raise HTTPException(status_code=409, detail="lobby is not finished")
+    reset_lobby_to_waiting(conn, lobby_id)
+    return _summary(find_lobby(conn, lobby_id))
+
+
 @router.post(
     "/lobbies/{lobby_id}/start",
     response_model=StartedLobby,
@@ -275,26 +363,17 @@ def start_lobby(
     """Host starts the game. mode=professor uses seeded Q&A; mode=friend picks {player} rounds."""
     mode = body.mode
     lobby = _lobby_or_404(conn, lobby_id)
-    if lobby.host_user_id != user_id:
-        raise HTTPException(status_code=403, detail="only the host can start")
+    _require_host(lobby, user_id)
     if lobby.status != "waiting":
         raise HTTPException(status_code=409, detail="lobby has already started")
 
     if mode == "friend":
         try:
-            schedule_friend_rounds(conn, lobby_id)
+            schedule_friend_rounds(conn, lobby_id, round_count=lobby.max_rounds)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
     else:
-        questions = playable_questions(conn)
-        if not questions:
-            raise HTTPException(
-                status_code=409, detail="no questions with answers are loaded"
-            )
-        for round_number, row in enumerate(questions, start=1):
-            insert_round(
-                conn, lobby_id, row.question_id, round_number, row.author_user_id
-            )
+        _schedule_professor_rounds(conn, lobby_id, lobby.max_rounds)
 
     mark_lobby_playing(conn, lobby_id)
     return {
@@ -341,6 +420,7 @@ def get_round(
         "you_are_target": row.target_user_id == user_id,
         "awaiting_target": len(answers) == 0,
         "round_started_at": started,
+        "round_seconds": lobby.round_seconds,
     }
 
 
@@ -421,8 +501,7 @@ def advance(
 ):
     """Host moves to the next round, or marks the lobby done after the last one."""
     lobby = _lobby_or_404(conn, lobby_id)
-    if lobby.host_user_id != user_id:
-        raise HTTPException(status_code=403, detail="only the host can advance")
+    _require_host(lobby, user_id)
     if lobby.status != "playing":
         raise HTTPException(status_code=409, detail="lobby is not playing")
     if lobby.current_round < max_round(conn, lobby_id):
