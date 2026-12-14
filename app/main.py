@@ -1,6 +1,7 @@
 from datetime import date
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
@@ -16,8 +17,19 @@ app = FastAPI(
     title="database final",
     description=(
         "Room-code guessing game. Register, join a lobby, and submit one guess "
-        "per round. Questions and accepted answers come from the professor demo."
+        "per round. Questions and accepted answers are the rows loaded into "
+        "Questions and Answers."
     ),
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 app.include_router(lobby_router)
 

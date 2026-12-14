@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
@@ -10,16 +12,16 @@ from app.queries import (
     current_round,
     find_lobby,
     find_lobby_by_code,
-    find_user_by_username,
     has_guess,
     insert_guess,
     insert_lobby,
     insert_round,
     is_member,
+    list_members,
     mark_lobby_done,
     mark_lobby_playing,
     max_round,
-    question_ids_for_author,
+    playable_questions,
     scoreboard,
     set_current_round,
 )
@@ -27,7 +29,6 @@ from app.rooms import new_room_code
 from app.scoring import score_guess
 
 router = APIRouter()
-PROFESSOR_USERNAME = "professor"
 
 
 class JoinRequest(BaseModel):
@@ -76,6 +77,13 @@ class ScoreRow(BaseModel):
     user_id: int
     username: str
     score: float
+
+
+class MemberRow(BaseModel):
+    user_id: int
+    username: str
+    is_host: bool
+    joined_at: datetime
 
 
 _TOKEN_ERRORS = {
@@ -160,7 +168,7 @@ def join_lobby(
         403: {"description": "Not authenticated, or only the host can start"},
         404: {"description": "lobby not found"},
         409: {
-            "description": "lobby has already started, or the professor demo is not loaded"
+            "description": "lobby has already started, or no questions with answers are loaded"
         },
     },
 )
@@ -169,21 +177,18 @@ def start_lobby(
     conn: Connection = Depends(get_conn),
     user_id: int = Depends(current_user_id),
 ):
-    """Host starts the game and builds one round per professor question."""
+    """Host starts the game and builds one round per question that has an answer."""
     lobby = _lobby_or_404(conn, lobby_id)
     if lobby.host_user_id != user_id:
         raise HTTPException(status_code=403, detail="only the host can start")
     if lobby.status != "waiting":
         raise HTTPException(status_code=409, detail="lobby has already started")
-    professor = find_user_by_username(conn, PROFESSOR_USERNAME)
-    if professor is None:
-        raise HTTPException(status_code=409, detail="professor demo is not loaded")
-    question_ids = question_ids_for_author(conn, professor.user_id)
-    if not question_ids:
-        raise HTTPException(status_code=409, detail="professor demo is not loaded")
-    for round_number, question_id in enumerate(question_ids, start=1):
+    questions = playable_questions(conn)
+    if not questions:
+        raise HTTPException(status_code=409, detail="no questions with answers are loaded")
+    for round_number, row in enumerate(questions, start=1):
         insert_round(
-            conn, lobby_id, question_id, round_number, professor.user_id
+            conn, lobby_id, row.question_id, round_number, row.author_user_id
         )
     mark_lobby_playing(conn, lobby_id)
     return {"lobby_id": lobby_id, "status": "playing", "current_round": 1}
@@ -289,6 +294,34 @@ def advance(
         return {"status": "playing", "current_round": nxt}
     mark_lobby_done(conn, lobby_id)
     return {"status": "done", "current_round": lobby.current_round}
+
+
+@router.get(
+    "/lobbies/{lobby_id}/members",
+    response_model=list[MemberRow],
+    responses={
+        401: {"description": "invalid token"},
+        403: {"description": "Not authenticated, or not a member of this lobby"},
+        404: {"description": "lobby not found"},
+    },
+)
+def get_members(
+    lobby_id: int,
+    conn: Connection = Depends(get_conn),
+    user_id: int = Depends(current_user_id),
+):
+    """Members of a lobby. Host and join order. Scores are a separate route."""
+    _lobby_or_404(conn, lobby_id)
+    _require_member(conn, lobby_id, user_id)
+    return [
+        {
+            "user_id": row.user_id,
+            "username": row.username,
+            "is_host": bool(row.is_host),
+            "joined_at": row.joined_at,
+        }
+        for row in list_members(conn, lobby_id)
+    ]
 
 
 @router.get(

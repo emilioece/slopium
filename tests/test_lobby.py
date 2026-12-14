@@ -158,6 +158,106 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
             assert by_user[row.user_id] == pytest.approx(float(row.score))
 
 
+def test_start_uses_questions_in_the_database(monkeypatch, database_url):
+    with connect(database_url) as conn:
+        conn.execute("UPDATE Lobby SET current_round = NULL")
+        conn.execute(
+            """
+            TRUNCATE Guesses, LobbyQuestions, Answers, Questions, Topics
+            RESTART IDENTITY CASCADE
+            """
+        )
+        conn.commit()
+
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "bank-host")
+    created = client.post("/lobbies", headers=host)
+    assert created.status_code == 201
+    lobby_id = created.json()["lobby_id"]
+
+    empty = client.post(f"/lobbies/{lobby_id}/start", headers=host)
+    assert empty.status_code == 409
+    assert empty.json()["detail"] == "no questions with answers are loaded"
+
+    with connect(database_url) as conn:
+        user_id = conn.execute(
+            "SELECT user_id FROM Users WHERE username = %s",
+            ("bank-host",),
+        ).fetchone()[0]
+        topic_id = conn.execute(
+            "INSERT INTO Topics (topic_name) VALUES (%s) RETURNING topic_id",
+            ("Normalization",),
+        ).fetchone()[0]
+        question_id = conn.execute(
+            """
+            INSERT INTO Questions (topic_id, question)
+            VALUES (%s, %s)
+            RETURNING question_id
+            """,
+            (topic_id, "What does 2NF remove?"),
+        ).fetchone()[0]
+        conn.execute(
+            """
+            INSERT INTO Answers (question_id, author_user_id, answer_text)
+            VALUES (%s, %s, %s)
+            """,
+            (question_id, user_id, "partial dependency"),
+        )
+        conn.commit()
+
+    started = client.post(f"/lobbies/{lobby_id}/start", headers=host)
+    assert started.status_code == 200
+    current = client.get(f"/lobbies/{lobby_id}/round", headers=host)
+    assert current.status_code == 200
+    assert current.json()["question"] == "What does 2NF remove?"
+
+
+def test_members_lists_host_then_guest_and_rejects_outsiders(
+    monkeypatch, database_url
+):
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "member-host")
+    guest = _register(client, "member-guest")
+    outsider = _register(client, "member-outsider")
+
+    created = client.post("/lobbies", headers=host)
+    assert created.status_code == 201
+    lobby_id = created.json()["lobby_id"]
+
+    missing_token = client.get(f"/lobbies/{lobby_id}/members")
+    assert missing_token.status_code == 403
+
+    missing_lobby = client.get("/lobbies/999999/members", headers=host)
+    assert missing_lobby.status_code == 404
+
+    forbidden = client.get(f"/lobbies/{lobby_id}/members", headers=outsider)
+    assert forbidden.status_code == 403
+
+    only_host = client.get(f"/lobbies/{lobby_id}/members", headers=host)
+    assert only_host.status_code == 200
+    host_rows = only_host.json()
+    assert [row["username"] for row in host_rows] == ["member-host"]
+    assert host_rows[0]["is_host"] is True
+    assert "score" not in host_rows[0]
+    assert "joined_at" in host_rows[0]
+
+    joined = client.post(
+        "/lobbies/join",
+        headers=guest,
+        json={"room_code": created.json()["room_code"]},
+    )
+    assert joined.status_code == 200
+
+    both = client.get(f"/lobbies/{lobby_id}/members", headers=guest)
+    assert both.status_code == 200
+    assert [row["username"] for row in both.json()] == [
+        "member-host",
+        "member-guest",
+    ]
+    assert both.json()[0]["is_host"] is True
+    assert both.json()[1]["is_host"] is False
+
+
 def test_taken_room_code_is_retried(monkeypatch, database_url):
     client = _client(monkeypatch, database_url)
     host = _register(client, "retry-host")

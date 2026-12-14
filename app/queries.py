@@ -109,6 +109,24 @@ def find_lobby(conn: Connection, lobby_id: int):
     ).fetchone()
 
 
+def list_members(conn: Connection, lobby_id: int):
+    return conn.execute(
+        """
+        SELECT
+            u.user_id,
+            u.username,
+            lu.joined_at,
+            (u.user_id = l.host_user_id) AS is_host
+        FROM LobbyUsers lu
+        JOIN Users u ON u.user_id = lu.user_id
+        JOIN Lobby l ON l.lobby_id = lu.lobby_id
+        WHERE lu.lobby_id = %s
+        ORDER BY lu.joined_at, u.username
+        """,
+        (lobby_id,),
+    ).fetchall()
+
+
 def is_member(conn: Connection, lobby_id: int, user_id: int) -> bool:
     found = conn.execute(
         """
@@ -120,18 +138,16 @@ def is_member(conn: Connection, lobby_id: int, user_id: int) -> bool:
     return found is not None
 
 
-def question_ids_for_author(conn: Connection, author_user_id: int) -> list[int]:
-    rows = conn.execute(
+def playable_questions(conn: Connection):
+    return conn.execute(
         """
-        SELECT DISTINCT q.question_id
+        SELECT q.question_id, MIN(a.author_user_id) AS author_user_id
         FROM Questions q
         JOIN Answers a ON a.question_id = q.question_id
-        WHERE a.author_user_id = %s
+        GROUP BY q.question_id
         ORDER BY q.question_id
-        """,
-        (author_user_id,),
+        """
     ).fetchall()
-    return [row.question_id for row in rows]
 
 
 def insert_round(

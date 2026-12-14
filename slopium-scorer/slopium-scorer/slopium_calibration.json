@@ -1,0 +1,5 @@
+{
+  "threshold": 0.781,
+  "model": "base model (no fine-tune)",
+  "base_model": "thenlper/gte-base"
+}

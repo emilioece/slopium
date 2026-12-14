@@ -1,0 +1,47 @@
+{
+  "format": "slopium-friend-questions-v1",
+  "placeholder": "{player}",
+  "how_to_use": "At lobby start, pick one lobby member for {player}. Show the filled question to everyone. Everyone submits an answer in the same round, including {player}. Store {player}'s answer as the target. Score other players' guesses against that answer (string match now, embeddings later).",
+  "topics": [
+    {
+      "topic_name": "Favorites",
+      "questions": [
+        {"question": "What is {player}'s favorite food?"},
+        {"question": "What is {player}'s favorite drink?"},
+        {"question": "What is {player}'s favorite movie?"},
+        {"question": "What is {player}'s favorite song?"},
+        {"question": "What is {player}'s favorite animal?"},
+        {"question": "What is {player}'s favorite place to hang out?"}
+      ]
+    },
+    {
+      "topic_name": "Opinions",
+      "questions": [
+        {"question": "Who does {player} hate the most (celebrity or fictional)?"},
+        {"question": "What is one thing {player} would never eat?"},
+        {"question": "What is {player}'s most controversial opinion?"},
+        {"question": "What is {player}'s guilty pleasure?"},
+        {"question": "What app does {player} waste the most time on?"}
+      ]
+    },
+    {
+      "topic_name": "Life",
+      "questions": [
+        {"question": "What is {player}'s dream job?"},
+        {"question": "Where does {player} want to travel next?"},
+        {"question": "What is {player}'s biggest fear?"},
+        {"question": "What is {player}'s most used catchphrase?"},
+        {"question": "If {player} were a character in a video game, what class would they be?"}
+      ]
+    },
+    {
+      "topic_name": "Friends",
+      "questions": [
+        {"question": "Who in this lobby would {player} call first in an emergency?"},
+        {"question": "Who in this lobby does {player} argue with the most?"},
+        {"question": "Who in this lobby would {player} trust with a secret?"},
+        {"question": "Who in this lobby is most likely to be late, according to {player}?"}
+      ]
+    }
+  ]
+}
