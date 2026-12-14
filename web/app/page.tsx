@@ -1,10 +1,10 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../lib/api";
-import { loadSession, saveAuth } from "../lib/session";
+import { saveAuth, useSession } from "../lib/session";
 import { Shell } from "./shell";
 import styles from "./page.module.css";
 
@@ -12,17 +12,13 @@ type Mode = "choose" | "login" | "register";
 
 export default function Home() {
   const router = useRouter();
+  const session = useSession();
   const [mode, setMode] = useState<Mode>("choose");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
-  const [signedInAs, setSignedInAs] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    setSignedInAs(loadSession().username);
-  }, []);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(true);
@@ -55,7 +51,6 @@ export default function Home() {
         body: { username: body.username, password: body.password },
       });
       saveAuth(token.access_token, body.username);
-      setSignedInAs(body.username);
       router.push("/lobby");
     });
   }
@@ -77,14 +72,13 @@ export default function Home() {
         body: { username: body.username, password: body.password },
       });
       saveAuth(token.access_token, body.username);
-      setSignedInAs(body.username);
       router.push("/lobby");
     });
   }
 
-  if (signedInAs) {
+  if (session.username) {
     return (
-      <Shell title="welcome back." status={`signed in as ${signedInAs}.`}>
+      <Shell title="welcome back." status={`signed in as ${session.username}.`}>
         <div className={styles.actions}>
           <Link className={styles.primary} href="/lobby">
             go to lobby
@@ -96,9 +90,18 @@ export default function Home() {
 
   if (mode === "choose") {
     return (
-      <Shell title="one guess a round." status="room-code guessing with your friends. laaaaaarrrp." message={message}>
+      <Shell
+        title="one guess a round."
+        status="room-code guessing with your friends. laaaaaarrrp."
+        message={message}
+      >
         <div className={styles.actions}>
-          <button type="button" className={styles.primary} onClick={() => setMode("login")} disabled={busy}>
+          <button
+            type="button"
+            className={styles.primary}
+            onClick={() => setMode("login")}
+            disabled={busy}
+          >
             log in
           </button>
           <button
@@ -119,7 +122,11 @@ export default function Home() {
   return (
     <Shell
       title={isRegister ? "create an account" : "log in"}
-      status={isRegister ? "a password is 8 characters or more." : "use the username you registered."}
+      status={
+        isRegister
+          ? "a password is 8 characters or more."
+          : "use the username you registered."
+      }
       message={message}
     >
       <form className={styles.form} onSubmit={isRegister ? onRegister : onLogin}>
@@ -166,7 +173,12 @@ export default function Home() {
           <button className={styles.primary} type="submit" disabled={busy}>
             {isRegister ? "create account" : "log in"}
           </button>
-          <button className={styles.quiet} type="button" onClick={() => setMode("choose")} disabled={busy}>
+          <button
+            className={styles.quiet}
+            type="button"
+            onClick={() => setMode("choose")}
+            disabled={busy}
+          >
             back
           </button>
         </div>

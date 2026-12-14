@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { clearSession, loadSession } from "../lib/session";
+import { clearSession, useSession } from "../lib/session";
 import styles from "./page.module.css";
 
 type Props = {
@@ -16,15 +15,10 @@ type Props = {
 export function Shell({ title, status, message, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
-  const [username, setUsername] = useState<string | null>(null);
-
-  useEffect(() => {
-    setUsername(loadSession().username);
-  }, []);
+  const { username } = useSession();
 
   function onLogout() {
     clearSession();
-    setUsername(null);
     router.push("/");
   }
 

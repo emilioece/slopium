@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
-import { loadSession, saveLobby } from "../../lib/session";
+import { saveLobby, useSession } from "../../lib/session";
 import type { Lobby, Member, Round, Score } from "../../lib/types";
 import { Shell } from "../shell";
 import styles from "../page.module.css";
@@ -15,9 +15,13 @@ const ROUND_SECONDS = Number(
 
 export default function PlayPage() {
   const router = useRouter();
-  const [token, setToken] = useState<string | null>(null);
-  const [username, setUsername] = useState<string | null>(null);
-  const [lobby, setLobby] = useState<Lobby | null>(null);
+  const session = useSession();
+  const token = session.token;
+  const username = session.username;
+  const lobby = session.lobby;
+  const lobbyId = lobby?.lobby_id;
+  const lobbyStatus = lobby?.status;
+
   const [round, setRound] = useState<Round | null>(null);
   const [guessText, setGuessText] = useState("");
   const [lastGuess, setLastGuess] = useState<string | null>(null);
@@ -25,17 +29,9 @@ export default function PlayPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [nowMs, setNowMs] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const session = loadSession();
-    setToken(session.token);
-    setUsername(session.username);
-    setLobby(session.lobby);
-  }, []);
-
-  useEffect(() => {
-    setNowMs(Date.now());
     const timer = window.setInterval(() => setNowMs(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
@@ -51,41 +47,35 @@ export default function PlayPage() {
     if (Number.isNaN(started)) return null;
     const elapsed = (nowMs - started) / 1000;
     return Math.max(0, Math.ceil(ROUND_SECONDS - elapsed));
-  }, [round?.round_started_at, nowMs]);
+  }, [round, nowMs]);
 
   const gameOver = lobby?.status === "done";
 
-  const refreshRound = useCallback(
-    async (activeLobby: Lobby, activeToken: string) => {
-      const next = await api<Round>(`/lobbies/${activeLobby.lobby_id}/round`, {
-        token: activeToken,
-      });
-      setRound((prev) => {
-        if (!prev || prev.round_number !== next.round_number) {
-          setLastGuess(null);
-          setGuessText("");
-        }
-        return next;
-      });
+  const refreshRound = useCallback(async (activeLobby: Lobby, activeToken: string) => {
+    const next = await api<Round>(`/lobbies/${activeLobby.lobby_id}/round`, {
+      token: activeToken,
+    });
+    setRound((prev) => {
+      if (!prev || prev.round_number !== next.round_number) {
+        setLastGuess(null);
+        setGuessText("");
+      }
       return next;
-    },
-    [],
-  );
+    });
+    return next;
+  }, []);
 
-  const refreshScores = useCallback(
-    async (activeLobby: Lobby, activeToken: string) => {
-      const rows = await api<Score[]>(`/lobbies/${activeLobby.lobby_id}/scores`, {
-        token: activeToken,
-      });
-      setScores(rows);
-      return rows;
-    },
-    [],
-  );
+  const refreshScores = useCallback(async (activeLobby: Lobby, activeToken: string) => {
+    const rows = await api<Score[]>(`/lobbies/${activeLobby.lobby_id}/scores`, {
+      token: activeToken,
+    });
+    setScores(rows);
+    return rows;
+  }, []);
 
   useEffect(() => {
-    if (!token || !lobby) return;
-    if (lobby.status === "waiting") {
+    if (!token || lobbyId == null) return;
+    if (lobbyStatus === "waiting") {
       router.push("/lobby");
       return;
     }
@@ -94,9 +84,8 @@ export default function PlayPage() {
 
     async function pull() {
       try {
-        const summary = await api<Lobby>(`/lobbies/${lobby!.lobby_id}`, { token });
+        const summary = await api<Lobby>(`/lobbies/${lobbyId}`, { token });
         if (!cancelled) {
-          setLobby(summary);
           saveLobby(summary);
         }
       } catch {
@@ -104,7 +93,7 @@ export default function PlayPage() {
       }
 
       try {
-        const nextRound = await api<Round>(`/lobbies/${lobby!.lobby_id}/round`, {
+        const nextRound = await api<Round>(`/lobbies/${lobbyId}/round`, {
           token,
         });
         if (cancelled) return;
@@ -120,7 +109,7 @@ export default function PlayPage() {
       }
 
       try {
-        const rows = await api<Score[]>(`/lobbies/${lobby!.lobby_id}/scores`, {
+        const rows = await api<Score[]>(`/lobbies/${lobbyId}/scores`, {
           token,
         });
         if (!cancelled) setScores(rows);
@@ -129,7 +118,7 @@ export default function PlayPage() {
       }
 
       try {
-        const rows = await api<Member[]>(`/lobbies/${lobby!.lobby_id}/members`, {
+        const rows = await api<Member[]>(`/lobbies/${lobbyId}/members`, {
           token,
         });
         if (!cancelled) setMembers(rows);
@@ -147,7 +136,7 @@ export default function PlayPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [token, lobby?.lobby_id, lobby?.status, router]);
+  }, [token, lobbyId, lobbyStatus, router]);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(true);
@@ -189,7 +178,6 @@ export default function PlayPage() {
         { method: "POST", token },
       );
       const next = { ...lobby, status: body.status, current_round: body.current_round };
-      setLobby(next);
       saveLobby(next);
       setLastGuess(null);
       setGuessText("");
@@ -228,9 +216,7 @@ export default function PlayPage() {
 
   return (
     <Shell
-      title={
-        gameOver ? "game over" : (round?.question ?? "play")
-      }
+      title={gameOver ? "game over" : (round?.question ?? "play")}
       status={
         lobby.status === "playing"
           ? `round ${round?.round_number ?? lobby.current_round ?? "—"} · ${lobby.room_code}`
