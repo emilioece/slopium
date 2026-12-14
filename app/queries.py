@@ -363,6 +363,94 @@ def has_guess(conn: Connection, lobby_id: int, round_number: int, user_id: int) 
     return found is not None
 
 
+def list_round_guesses(conn: Connection, lobby_id: int, round_number: int):
+    return conn.execute(
+        """
+        SELECT
+            g.user_id,
+            u.username,
+            g.guess_text,
+            g.score
+        FROM Guesses g
+        JOIN Users u ON u.user_id = g.user_id
+        WHERE g.lobby_id = %s
+          AND g.round_number = %s
+        ORDER BY u.username
+        """,
+        (lobby_id, round_number),
+    ).fetchall()
+
+
+def guesser_scores_for_round(
+    conn: Connection, lobby_id: int, round_number: int, target_user_id: int
+) -> list[float]:
+    rows = conn.execute(
+        """
+        SELECT score
+        FROM Guesses
+        WHERE lobby_id = %s
+          AND round_number = %s
+          AND user_id <> %s
+          AND score IS NOT NULL
+        """,
+        (lobby_id, round_number, target_user_id),
+    ).fetchall()
+    return [float(row.score) for row in rows]
+
+
+def set_guess_score(
+    conn: Connection,
+    lobby_id: int,
+    round_number: int,
+    user_id: int,
+    score: float,
+) -> None:
+    conn.execute(
+        """
+        UPDATE Guesses
+        SET score = %s
+        WHERE lobby_id = %s
+          AND round_number = %s
+          AND user_id = %s
+        """,
+        (score, lobby_id, round_number, user_id),
+    )
+
+
+def count_members_except(
+    conn: Connection, lobby_id: int, excluding_user_id: int
+) -> int:
+    row = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM LobbyUsers
+        WHERE lobby_id = %s
+          AND user_id <> %s
+        """,
+        (lobby_id, excluding_user_id),
+    ).fetchone()
+    return int(row[0])
+
+
+def count_guesses_except(
+    conn: Connection,
+    lobby_id: int,
+    round_number: int,
+    excluding_user_id: int,
+) -> int:
+    row = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM Guesses
+        WHERE lobby_id = %s
+          AND round_number = %s
+          AND user_id <> %s
+        """,
+        (lobby_id, round_number, excluding_user_id),
+    ).fetchone()
+    return int(row[0])
+
+
 def max_round(conn: Connection, lobby_id: int) -> int:
     row = conn.execute(
         """

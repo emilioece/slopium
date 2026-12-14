@@ -11,6 +11,14 @@ export type Score = {
   score: number;
 };
 
+export type RoundGuess = {
+  user_id: number;
+  username: string;
+  guess_text: string;
+  score: number;
+  is_subject: boolean;
+};
+
 export type Round = {
   round_number: number;
   question_id: number;
@@ -24,6 +32,11 @@ export type Round = {
   guess_seconds: number;
   round_seconds: number;
   correct_answer?: string | null;
+  revealed?: boolean;
+  you_have_guessed?: boolean;
+  guesses_in?: number;
+  guesses_needed?: number;
+  round_guesses?: RoundGuess[];
 };
 
 export type Lobby = {

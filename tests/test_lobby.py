@@ -79,11 +79,17 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
         "answer_seconds",
         "guess_seconds",
         "round_seconds",
+        "revealed",
+        "you_have_guessed",
+        "guesses_in",
+        "guesses_needed",
+        "round_guesses",
     } <= set(body)
     assert body["answer_seconds"] == 0
     assert body["guess_seconds"] == 30
     assert body["round_seconds"] == 30
     assert body["awaiting_target"] is False
+    assert body["revealed"] is False
     with connect(database_url) as conn:
         answers = [
             row.answer_text
@@ -383,6 +389,8 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
 
     open_round = client.get(f"/lobbies/{lobby_id}/round", headers=other_headers).json()
     assert open_round["awaiting_target"] is False
+    assert open_round["revealed"] is False
+    assert open_round["correct_answer"] is None
     assert open_round["round_seconds"] == 30
     assert open_round["guess_seconds"] == 30
 
@@ -401,6 +409,18 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
     assert scored.status_code == 201
     assert scored.json()["score"] == 100
     assert scored.json()["role"] == "guesser"
+    assert scored.json()["subject_score"] == 100
+
+    revealed = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
+    assert revealed["revealed"] is True
+    assert revealed["correct_answer"]
+    by_user = {row["username"]: row for row in revealed["round_guesses"]}
+    subject = by_user[host_round["target_username"]]
+    assert subject["is_subject"] is True
+    assert subject["score"] == 100
+    guesser_row = next(row for row in revealed["round_guesses"] if not row["is_subject"])
+    assert guesser_row["score"] == 100
+    assert guesser_row["guess_text"] == "tacos"
 
     advanced = client.post(f"/lobbies/{lobby_id}/advance", headers=host)
     assert advanced.status_code == 200

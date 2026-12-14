@@ -12,10 +12,13 @@ from app.friend_mode import fill_player_placeholder, schedule_friend_rounds
 from app.queries import (
     accepted_answers,
     add_member,
+    count_guesses_except,
+    count_members_except,
     current_round,
     delete_lobby,
     find_lobby,
     find_lobby_by_code,
+    guesser_scores_for_round,
     has_guess,
     insert_answer,
     insert_guess,
@@ -23,6 +26,7 @@ from app.queries import (
     insert_round,
     is_member,
     list_members,
+    list_round_guesses,
     mark_lobby_done,
     mark_lobby_playing,
     max_round,
@@ -32,6 +36,7 @@ from app.queries import (
     reset_lobby_to_waiting,
     scoreboard,
     set_current_round,
+    set_guess_score,
     set_host,
     touch_round_started_at,
     update_lobby_settings,
@@ -97,6 +102,14 @@ class StartedLobby(BaseModel):
     mode: str
 
 
+class RoundGuessRow(BaseModel):
+    user_id: int
+    username: str
+    guess_text: str
+    score: float
+    is_subject: bool
+
+
 class RoundView(BaseModel):
     round_number: int
     question_id: int
@@ -110,12 +123,18 @@ class RoundView(BaseModel):
     guess_seconds: int
     round_seconds: int
     correct_answer: str | None = None
+    revealed: bool = False
+    you_have_guessed: bool = False
+    guesses_in: int = 0
+    guesses_needed: int = 0
+    round_guesses: list[RoundGuessRow] = []
 
 
 class GuessResult(BaseModel):
     guess_id: int
     score: float
     role: Literal["target", "guesser"] = "guesser"
+    subject_score: float | None = None
 
 
 class AdvanceResult(BaseModel):
@@ -189,6 +208,48 @@ def _schedule_professor_rounds(conn: Connection, lobby_id: int, max_rounds: int)
             conn, lobby_id, row.question_id, round_number, row.author_user_id
         )
     return len(picks)
+
+
+def _subject_bonus_from_guessers(scores: list[float]) -> float:
+    """Average of guesser scores (0–100). Strong table → strong subject payout."""
+    if not scores:
+        return 0.0
+    return round(min(100.0, sum(scores) / len(scores)), 2)
+
+
+def _refresh_subject_score(
+    conn: Connection, lobby_id: int, round_number: int, target_user_id: int
+) -> float:
+    bonus = _subject_bonus_from_guessers(
+        guesser_scores_for_round(conn, lobby_id, round_number, target_user_id)
+    )
+    if has_guess(conn, lobby_id, round_number, target_user_id):
+        set_guess_score(conn, lobby_id, round_number, target_user_id, bonus)
+    return bonus
+
+
+def _guess_phase_elapsed(started: datetime | None) -> float | None:
+    if started is None:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - started).total_seconds()
+
+
+def _round_revealed(
+    *,
+    awaiting_target: bool,
+    guesses_in: int,
+    guesses_needed: int,
+    elapsed: float | None,
+) -> bool:
+    if awaiting_target:
+        return False
+    if guesses_needed > 0 and guesses_in >= guesses_needed:
+        return True
+    if elapsed is not None and elapsed >= GUESS_SECONDS:
+        return True
+    return False
 
 
 @router.post(
@@ -410,7 +471,7 @@ def get_round(
     conn: Connection = Depends(get_conn),
     user_id: int = Depends(current_user_id),
 ):
-    """Current question for members. The answer is revealed after you guess or time runs out."""
+    """Current question. Answer + round board unlock when all guessers are in or time is up."""
     lobby = _lobby_or_404(conn, lobby_id)
     _require_member(conn, lobby_id, user_id)
     if lobby.status != "playing":
@@ -424,17 +485,35 @@ def get_round(
     started = row.round_started_at
     if started is not None and started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
-    correct_answer = None
-    if answers:
-        elapsed = None
-        if started is not None:
-            elapsed = (datetime.now(timezone.utc) - started).total_seconds()
-        if (
-            row.target_user_id == user_id
-            or has_guess(conn, lobby_id, row.round_number, user_id)
-            or (elapsed is not None and elapsed >= GUESS_SECONDS)
-        ):
-            correct_answer = " / ".join(answers)
+    guesses_needed = count_members_except(conn, lobby_id, row.target_user_id)
+    guesses_in = count_guesses_except(
+        conn, lobby_id, row.round_number, row.target_user_id
+    )
+    elapsed = None if awaiting_target else _guess_phase_elapsed(started)
+    revealed = _round_revealed(
+        awaiting_target=awaiting_target,
+        guesses_in=guesses_in,
+        guesses_needed=guesses_needed,
+        elapsed=elapsed,
+    )
+    if revealed and not awaiting_target:
+        _refresh_subject_score(
+            conn, lobby_id, row.round_number, row.target_user_id
+        )
+    correct_answer = " / ".join(answers) if revealed and answers else None
+    you_have_guessed = has_guess(conn, lobby_id, row.round_number, user_id)
+    round_guesses: list[dict] = []
+    if revealed:
+        for g in list_round_guesses(conn, lobby_id, row.round_number):
+            round_guesses.append(
+                {
+                    "user_id": g.user_id,
+                    "username": g.username,
+                    "guess_text": g.guess_text,
+                    "score": float(g.score or 0),
+                    "is_subject": g.user_id == row.target_user_id,
+                }
+            )
     return {
         "round_number": row.round_number,
         "question_id": row.question_id,
@@ -448,6 +527,11 @@ def get_round(
         "guess_seconds": GUESS_SECONDS,
         "round_seconds": phase_seconds,
         "correct_answer": correct_answer,
+        "revealed": revealed,
+        "you_have_guessed": you_have_guessed,
+        "guesses_in": guesses_in,
+        "guesses_needed": guesses_needed,
+        "round_guesses": round_guesses,
     }
 
 
@@ -484,6 +568,7 @@ def guess(
     answers = accepted_answers(conn, row.question_id, row.target_user_id)
     is_target = row.target_user_id == user_id
 
+    subject_score: float | None = None
     if not answers:
         if not is_target:
             raise HTTPException(
@@ -493,7 +578,7 @@ def guess(
         insert_answer(conn, row.question_id, user_id, body.guess_text)
         # Start the guess-phase clock for everyone else.
         touch_round_started_at(conn, lobby_id, row.round_number)
-        # Record the lock with no points; the subject does not guess this round.
+        # Lock records 0 for now; subject payout tracks guesser average later.
         score = 0.0
         role: Literal["target", "guesser"] = "target"
     else:
@@ -516,7 +601,18 @@ def guess(
         )
     except UniqueViolation:
         raise HTTPException(status_code=409, detail="already guessed this round") from None
-    return {"guess_id": guess_id, "score": score, "role": role}
+
+    if role == "guesser":
+        subject_score = _refresh_subject_score(
+            conn, lobby_id, row.round_number, row.target_user_id
+        )
+
+    return {
+        "guess_id": guess_id,
+        "score": score,
+        "role": role,
+        "subject_score": subject_score,
+    }
 
 
 @router.post(
