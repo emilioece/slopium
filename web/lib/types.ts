@@ -23,6 +23,7 @@ export type Round = {
   answer_seconds: number;
   guess_seconds: number;
   round_seconds: number;
+  correct_answer?: string | null;
 };
 
 export type Lobby = {
