@@ -87,6 +87,12 @@ Open http://127.0.0.1:8000/docs. http://127.0.0.1:8000/ redirects there.
 9. Advance rounds as the host with `POST /lobbies/{id}/advance`. After the last round the status is `done`.
 10. Read `GET /lobbies/{id}/scores`. Each row is a member and the sum of that member's guess scores, sorted by username.
 
+## SQL injection defense
+
+All client-influenced values go through **bound parameters** (`%s` + a value tuple) in `app/queries.py` and `app/friend_mode.py`. Values are never concatenated or interpolated into the SQL text. FastAPI/Pydantic also reject wrong shapes (non-int ids, bad dates, room codes that are not exactly 8 characters) before a query runs.
+
+`tests/test_queries.py` sends lecture-style payloads (tautology, union, piggy-back, inference, comment) as usernames, passwords, room codes, and guess text and checks that tables still exist and the strings are stored as ordinary data. `tests/test_sql_parameterization.py` fails if app code starts building SQL with f-strings or string concatenation.
+
 ## Tests
 
 With Postgres running and `TEST_DATABASE_URL` reachable:
