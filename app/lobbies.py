@@ -211,10 +211,11 @@ def _schedule_professor_rounds(conn: Connection, lobby_id: int, max_rounds: int)
 
 
 def _subject_bonus_from_guessers(scores: list[float]) -> float:
-    """Average of guesser scores (0–100). Strong table → strong subject payout."""
+    """80% of the average guesser score (max 80 when everyone nails it)."""
     if not scores:
         return 0.0
-    return round(min(100.0, sum(scores) / len(scores)), 2)
+    average = min(100.0, sum(scores) / len(scores))
+    return round(average * 0.8, 2)
 
 
 def _refresh_subject_score(

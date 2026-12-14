@@ -409,7 +409,7 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
     assert scored.status_code == 201
     assert scored.json()["score"] == 100
     assert scored.json()["role"] == "guesser"
-    assert scored.json()["subject_score"] == 100
+    assert scored.json()["subject_score"] == 80
 
     revealed = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
     assert revealed["revealed"] is True
@@ -417,7 +417,7 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
     by_user = {row["username"]: row for row in revealed["round_guesses"]}
     subject = by_user[host_round["target_username"]]
     assert subject["is_subject"] is True
-    assert subject["score"] == 100
+    assert subject["score"] == 80
     guesser_row = next(row for row in revealed["round_guesses"] if not row["is_subject"])
     assert guesser_row["score"] == 100
     assert guesser_row["guess_text"] == "tacos"
