@@ -41,9 +41,9 @@ from app.scoring import score_guess
 
 router = APIRouter()
 
-# Target locks their answer in this window; everyone else guesses in the next.
-ANSWER_SECONDS = 10
-GUESS_SECONDS = 15
+# The target answers with no clock; once they lock in, everyone else guesses.
+ANSWER_SECONDS = 0
+GUESS_SECONDS = 30
 
 RoundSeconds = Literal[5, 10, 15]
 
@@ -75,7 +75,7 @@ class SettingsRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [{"max_rounds": 8}],
-            "description": "Phase timers are fixed (10s answer, 15s guess). round_seconds is kept for older clients.",
+            "description": "The target answers untimed; guessing lasts 30s. round_seconds is kept for older clients.",
         }
     )
 
@@ -109,6 +109,7 @@ class RoundView(BaseModel):
     answer_seconds: int
     guess_seconds: int
     round_seconds: int
+    correct_answer: str | None = None
 
 
 class GuessResult(BaseModel):
@@ -409,7 +410,7 @@ def get_round(
     conn: Connection = Depends(get_conn),
     user_id: int = Depends(current_user_id),
 ):
-    """Current question for members. Accepted answers are not included."""
+    """Current question for members. The answer is revealed after you guess or time runs out."""
     lobby = _lobby_or_404(conn, lobby_id)
     _require_member(conn, lobby_id, user_id)
     if lobby.status != "playing":
@@ -423,6 +424,17 @@ def get_round(
     started = row.round_started_at
     if started is not None and started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
+    correct_answer = None
+    if answers:
+        elapsed = None
+        if started is not None:
+            elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+        if (
+            row.target_user_id == user_id
+            or has_guess(conn, lobby_id, row.round_number, user_id)
+            or (elapsed is not None and elapsed >= GUESS_SECONDS)
+        ):
+            correct_answer = " / ".join(answers)
     return {
         "round_number": row.round_number,
         "question_id": row.question_id,
@@ -435,6 +447,7 @@ def get_round(
         "answer_seconds": ANSWER_SECONDS,
         "guess_seconds": GUESS_SECONDS,
         "round_seconds": phase_seconds,
+        "correct_answer": correct_answer,
     }
 
 
