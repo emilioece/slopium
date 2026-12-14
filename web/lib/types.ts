@@ -15,10 +15,17 @@ export type Round = {
   round_number: number;
   question_id: number;
   question: string;
+  target_user_id: number;
+  target_username: string;
+  you_are_target: boolean;
+  awaiting_target: boolean;
+  round_started_at: string;
 };
 
 export type Lobby = {
   lobby_id: number;
   room_code: string;
   status: string;
+  current_round?: number | null;
+  host_user_id?: number | null;
 };

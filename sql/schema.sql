@@ -61,6 +61,8 @@ CREATE TABLE LobbyQuestions (
     question_id INT NOT NULL REFERENCES Questions(question_id),
     round_number INT NOT NULL,
     target_user_id INT NOT NULL REFERENCES Users(user_id),
+    -- Shared clock for client countdown; host still advances manually.
+    round_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (lobby_id, round_number),
     UNIQUE (lobby_id, question_id)
 );

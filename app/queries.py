@@ -87,6 +87,83 @@ def add_member(conn: Connection, lobby_id: int, user_id: int) -> None:
     )
 
 
+def remove_member(conn: Connection, lobby_id: int, user_id: int) -> None:
+    conn.execute(
+        """
+        DELETE FROM LobbyUsers
+        WHERE lobby_id = %s AND user_id = %s
+        """,
+        (lobby_id, user_id),
+    )
+
+
+def list_member_ids(conn: Connection, lobby_id: int) -> list[int]:
+    rows = conn.execute(
+        """
+        SELECT user_id
+        FROM LobbyUsers
+        WHERE lobby_id = %s
+        ORDER BY joined_at, user_id
+        """,
+        (lobby_id,),
+    ).fetchall()
+    return [row.user_id for row in rows]
+
+
+def next_host_user_id(conn: Connection, lobby_id: int, excluding_user_id: int):
+    row = conn.execute(
+        """
+        SELECT user_id
+        FROM LobbyUsers
+        WHERE lobby_id = %s
+          AND user_id <> %s
+        ORDER BY joined_at, user_id
+        LIMIT 1
+        """,
+        (lobby_id, excluding_user_id),
+    ).fetchone()
+    return None if row is None else row.user_id
+
+
+def set_host(conn: Connection, lobby_id: int, host_user_id: int) -> None:
+    conn.execute(
+        """
+        UPDATE Lobby
+        SET host_user_id = %s
+        WHERE lobby_id = %s
+        """,
+        (host_user_id, lobby_id),
+    )
+
+
+def delete_lobby(conn: Connection, lobby_id: int) -> None:
+    conn.execute("DELETE FROM Lobby WHERE lobby_id = %s", (lobby_id,))
+
+
+def find_username(conn: Connection, user_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT username FROM Users WHERE user_id = %s",
+        (user_id,),
+    ).fetchone()
+    return None if row is None else row.username
+
+
+def insert_answer(
+    conn: Connection,
+    question_id: int,
+    author_user_id: int,
+    answer_text: str,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO Answers (question_id, author_user_id, answer_text)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (question_id, author_user_id, answer_text) DO NOTHING
+        """,
+        (question_id, author_user_id, answer_text),
+    )
+
+
 def find_lobby_by_code(conn: Connection, room_code: str):
     return conn.execute(
         """
@@ -177,17 +254,25 @@ def mark_lobby_playing(conn: Connection, lobby_id: int) -> None:
         """,
         (lobby_id,),
     )
+    touch_round_started_at(conn, lobby_id, 1)
 
 
 def current_round(conn: Connection, lobby_id: int):
     return conn.execute(
         """
-        SELECT lq.round_number, lq.question_id, q.question, lq.target_user_id
+        SELECT
+            lq.round_number,
+            lq.question_id,
+            q.question,
+            lq.target_user_id,
+            lq.round_started_at,
+            u.username AS target_username
         FROM Lobby l
         JOIN LobbyQuestions lq
           ON lq.lobby_id = l.lobby_id
          AND lq.round_number = l.current_round
         JOIN Questions q ON q.question_id = lq.question_id
+        JOIN Users u ON u.user_id = lq.target_user_id
         WHERE l.lobby_id = %s
         """,
         (lobby_id,),
@@ -242,6 +327,21 @@ def set_current_round(conn: Connection, lobby_id: int, round_number: int) -> Non
         WHERE lobby_id = %s
         """,
         (round_number, lobby_id),
+    )
+    touch_round_started_at(conn, lobby_id, round_number)
+
+
+def touch_round_started_at(
+    conn: Connection, lobby_id: int, round_number: int
+) -> None:
+    conn.execute(
+        """
+        UPDATE LobbyQuestions
+        SET round_started_at = NOW()
+        WHERE lobby_id = %s
+          AND round_number = %s
+        """,
+        (lobby_id, round_number),
     )
 
 

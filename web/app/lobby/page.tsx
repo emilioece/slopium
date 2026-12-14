@@ -1,10 +1,10 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
-import { loadSession, saveLobby } from "../../lib/session";
+import { clearLobby, loadSession, saveLobby } from "../../lib/session";
 import type { Lobby, Member } from "../../lib/types";
 import { Shell } from "../shell";
 
@@ -17,6 +17,7 @@ export default function LobbyPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"friend" | "professor">("friend");
 
   useEffect(() => {
     const session = loadSession();
@@ -27,6 +28,11 @@ export default function LobbyPage() {
       setRoomCode(session.lobby.room_code);
     }
   }, []);
+
+  const iAmHost = useMemo(() => {
+    if (!username) return false;
+    return members.some((member) => member.username === username && member.is_host);
+  }, [members, username]);
 
   const goPlay = useCallback(
     (active: Lobby) => {
@@ -65,20 +71,25 @@ export default function LobbyPage() {
 
     async function pull() {
       try {
+        const summary = await api<Lobby>(`/lobbies/${lobby!.lobby_id}`, { token });
+        if (cancelled) return;
+        setLobby(summary);
+        saveLobby(summary);
+        if (summary.status === "playing" || summary.status === "done") {
+          goPlay(summary);
+          return;
+        }
+      } catch {
+        // Keep waiting.
+      }
+
+      try {
         const rows = await api<Member[]>(`/lobbies/${lobby!.lobby_id}/members`, {
           token,
         });
         if (!cancelled) setMembers(rows);
       } catch {
         // Keep the last good list if a poll fails.
-      }
-
-      // Host may have started from another client; round succeeds only when playing.
-      try {
-        await api(`/lobbies/${lobby!.lobby_id}/round`, { token });
-        if (!cancelled) goPlay(lobby!);
-      } catch {
-        // Still waiting.
       }
     }
 
@@ -91,7 +102,7 @@ export default function LobbyPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [token, lobby, goPlay, router]);
+  }, [token, lobby?.lobby_id, lobby?.status, goPlay, router]);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(true);
@@ -143,8 +154,24 @@ export default function LobbyPage() {
         lobby_id: number;
         status: string;
         current_round: number;
-      }>(`/lobbies/${lobby.lobby_id}/start`, { method: "POST", token });
+        mode: string;
+      }>(`/lobbies/${lobby.lobby_id}/start`, {
+        method: "POST",
+        token,
+        body: { mode },
+      });
       goPlay(lobby);
+    });
+  }
+
+  function onLeave() {
+    if (!lobby) return;
+    void run("left lobby", async () => {
+      await api(`/lobbies/${lobby.lobby_id}/leave`, { method: "POST", token });
+      setLobby(null);
+      setMembers([]);
+      setRoomCode("");
+      clearLobby();
     });
   }
 
@@ -190,9 +217,32 @@ export default function LobbyPage() {
       </fieldset>
       <fieldset disabled={busy || !lobby}>
         <legend>Waiting room</legend>
-        <button type="button" onClick={onStart}>
-          Start (host)
-        </button>
+        {iAmHost ? (
+          <>
+            <label>
+              mode
+              <select
+                value={mode}
+                onChange={(event) =>
+                  setMode(event.target.value === "professor" ? "professor" : "friend")
+                }
+              >
+                <option value="friend">friend (fav food / {"{player}"})</option>
+                <option value="professor">professor (seeded Q&A)</option>
+              </select>
+            </label>
+            <button type="button" onClick={onStart}>
+              Start (host)
+            </button>
+          </>
+        ) : (
+          <p>Waiting for the leader to start…</p>
+        )}
+        {lobby ? (
+          <button type="button" onClick={onLeave}>
+            Leave lobby
+          </button>
+        ) : null}
         <div>
           <p>
             Players{lobby ? ` · ${members.length}` : ""}
