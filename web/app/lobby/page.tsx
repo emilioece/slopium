@@ -250,7 +250,7 @@ export default function LobbyPage() {
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>waiting room</h2>
           <p className={styles.prose}>
-            10s to answer · 15s to guess
+            no clock to answer · 30s to guess
             {" · "}
             {maxRounds} round{maxRounds === 1 ? "" : "s"}
             {iAmHost ? "" : " · set by the leader"}
