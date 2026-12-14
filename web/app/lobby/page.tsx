@@ -4,69 +4,61 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
-import { clearLobby, loadSession, saveLobby } from "../../lib/session";
+import { clearLobby, saveLobby, useSession } from "../../lib/session";
 import type { Lobby, Member } from "../../lib/types";
 import { Shell } from "../shell";
 import styles from "../page.module.css";
 
 export default function LobbyPage() {
   const router = useRouter();
-  const [token, setToken] = useState<string | null>(null);
-  const [username, setUsername] = useState<string | null>(null);
+  const session = useSession();
+  const token = session.token;
+  const username = session.username;
+  const lobby = session.lobby;
+  const lobbyId = lobby?.lobby_id;
+  const lobbyStatus = lobby?.status;
+
   const [roomCode, setRoomCode] = useState("");
-  const [lobby, setLobby] = useState<Lobby | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"friend" | "professor">("friend");
   const [assumeHost, setAssumeHost] = useState(false);
 
-  useEffect(() => {
-    const session = loadSession();
-    setToken(session.token);
-    setUsername(session.username);
-    setLobby(session.lobby);
-    if (session.lobby) {
-      setRoomCode(session.lobby.room_code);
-    }
-  }, []);
+  const seatedMembers = useMemo(
+    () => (lobby ? members : []),
+    [lobby, members],
+  );
 
   const iAmHost = useMemo(() => {
     if (!username) return false;
-    const self = members.find((member) => member.username === username);
+    const self = seatedMembers.find((member) => member.username === username);
     if (self) return self.is_host;
     return assumeHost;
-  }, [members, username, assumeHost]);
+  }, [seatedMembers, username, assumeHost]);
 
   const goPlay = useCallback(
     (active: Lobby) => {
-      const next = { ...active, status: "playing" };
-      setLobby(next);
-      saveLobby(next);
+      saveLobby({ ...active, status: "playing" });
       router.push("/play");
     },
     [router],
   );
 
-  const refreshMembers = useCallback(
-    async (activeLobby: Lobby, activeToken: string) => {
-      const rows = await api<Member[]>(
-        `/lobbies/${activeLobby.lobby_id}/members`,
-        { token: activeToken },
-      );
-      setMembers(rows);
-      return rows;
-    },
-    [],
-  );
+  const refreshMembers = useCallback(async (activeLobby: Lobby, activeToken: string) => {
+    const rows = await api<Member[]>(`/lobbies/${activeLobby.lobby_id}/members`, {
+      token: activeToken,
+    });
+    setMembers(rows);
+    return rows;
+  }, []);
 
   useEffect(() => {
-    if (!token || !lobby) {
-      setMembers([]);
+    if (!token || lobbyId == null) {
       return;
     }
 
-    if (lobby.status === "playing" || lobby.status === "done") {
+    if (lobbyStatus === "playing" || lobbyStatus === "done") {
       router.push("/play");
       return;
     }
@@ -75,9 +67,8 @@ export default function LobbyPage() {
 
     async function pull() {
       try {
-        const summary = await api<Lobby>(`/lobbies/${lobby!.lobby_id}`, { token });
+        const summary = await api<Lobby>(`/lobbies/${lobbyId}`, { token });
         if (cancelled) return;
-        setLobby(summary);
         saveLobby(summary);
         if (summary.status === "playing" || summary.status === "done") {
           goPlay(summary);
@@ -88,7 +79,7 @@ export default function LobbyPage() {
       }
 
       try {
-        const rows = await api<Member[]>(`/lobbies/${lobby!.lobby_id}/members`, {
+        const rows = await api<Member[]>(`/lobbies/${lobbyId}/members`, {
           token,
         });
         if (!cancelled) setMembers(rows);
@@ -106,7 +97,7 @@ export default function LobbyPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [token, lobby?.lobby_id, lobby?.status, goPlay, router]);
+  }, [token, lobbyId, lobbyStatus, goPlay, router]);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(true);
@@ -125,7 +116,6 @@ export default function LobbyPage() {
     void run("hosted lobby", async () => {
       const body = await api<Lobby>("/lobbies", { method: "POST", token });
       setAssumeHost(true);
-      setLobby(body);
       setRoomCode(body.room_code);
       saveLobby(body);
       if (token) await refreshMembers(body, token);
@@ -142,7 +132,6 @@ export default function LobbyPage() {
         body: { room_code: code },
       });
       setAssumeHost(false);
-      setLobby(body);
       setRoomCode(body.room_code);
       saveLobby(body);
       if (body.status === "playing" || body.status === "done") {
@@ -175,7 +164,6 @@ export default function LobbyPage() {
     void run("left lobby", async () => {
       await api(`/lobbies/${lobby.lobby_id}/leave`, { method: "POST", token });
       setAssumeHost(false);
-      setLobby(null);
       setMembers([]);
       setRoomCode("");
       clearLobby();
@@ -195,7 +183,9 @@ export default function LobbyPage() {
   return (
     <Shell
       title="lobby"
-      status={lobby ? `lobby ${lobby.lobby_id} · ${lobby.status}` : "host a room or join with a code."}
+      status={
+        lobby ? `lobby ${lobby.lobby_id} · ${lobby.status}` : "host a room or join with a code."
+      }
       message={message}
     >
       {lobby ? (
@@ -271,14 +261,14 @@ export default function LobbyPage() {
           </div>
           <div>
             <p className={styles.codeMeta}>
-              players · {members.length}
+              players · {seatedMembers.length}
               {username ? ` · you are ${username}` : ""}
             </p>
-            {members.length === 0 ? (
+            {seatedMembers.length === 0 ? (
               <p className={styles.prose}>loading players…</p>
             ) : (
               <ul className={styles.people}>
-                {members.map((member) => (
+                {seatedMembers.map((member) => (
                   <li key={member.user_id} className={styles.person}>
                     <span>
                       {member.username}
