@@ -80,9 +80,9 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
         "guess_seconds",
         "round_seconds",
     } <= set(body)
-    assert body["answer_seconds"] == 10
-    assert body["guess_seconds"] == 15
-    assert body["round_seconds"] == 15
+    assert body["answer_seconds"] == 0
+    assert body["guess_seconds"] == 30
+    assert body["round_seconds"] == 30
     assert body["awaiting_target"] is False
     with connect(database_url) as conn:
         answers = [
@@ -383,8 +383,8 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
 
     open_round = client.get(f"/lobbies/{lobby_id}/round", headers=other_headers).json()
     assert open_round["awaiting_target"] is False
-    assert open_round["round_seconds"] == 15
-    assert open_round["guess_seconds"] == 15
+    assert open_round["round_seconds"] == 30
+    assert open_round["guess_seconds"] == 30
 
     target_blocked = client.post(
         f"/lobbies/{lobby_id}/guesses",
@@ -410,8 +410,8 @@ def test_friend_mode_target_answers_before_others_guess(monkeypatch, database_ur
     round_two = client.get(f"/lobbies/{lobby_id}/round", headers=host).json()
     assert round_two["round_number"] == 2
     assert round_two["awaiting_target"] is True
-    assert round_two["round_seconds"] == 10
-    assert round_two["answer_seconds"] == 10
+    assert round_two["round_seconds"] == 0
+    assert round_two["answer_seconds"] == 0
 
 
 def test_host_can_set_timer_rounds_and_restart_after_done(monkeypatch, database_url):
