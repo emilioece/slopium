@@ -183,15 +183,14 @@ def test_guess_text_stores_the_four_attack_strings(database_url):
 
 def test_non_sql_shapes_are_rejected_before_a_query(monkeypatch, database_url):
     client = _client(monkeypatch, database_url)
-    bad_date = client.post(
+    bad_password = client.post(
         "/users",
         json={
-            "username": "dated",
-            "password": "correct-password",
-            "date_of_birth": "2020-01-01; DROP TABLE Users",
+            "username": "shortpwd",
+            "password": "short",
         },
     )
-    assert bad_date.status_code == 422
+    assert bad_password.status_code == 422
 
     created = client.post(
         "/users",

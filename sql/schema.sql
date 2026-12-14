@@ -1,10 +1,9 @@
 -- Users: one row per person. user_id is the primary key.
--- username is a candidate key. The hash and date of birth describe that person only.
+-- username is a candidate key. password_hash describes that person only.
 CREATE TABLE Users (
     user_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    date_of_birth DATE,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 

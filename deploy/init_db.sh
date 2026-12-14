@@ -40,6 +40,9 @@ with psycopg.connect(url, cursor_factory=ClientCursor) as conn:
         apply_schema(conn)
     else:
         print("schema already present; skipping apply_schema")
+        # Drop leftover optional column from early schema drafts.
+        conn.execute("ALTER TABLE Users DROP COLUMN IF EXISTS date_of_birth")
+        conn.commit()
     print("loading demo...")
     load_demo(conn)
 print("init complete")

@@ -76,7 +76,7 @@ macOS or Linux:
 
 Open http://127.0.0.1:8000/docs. http://127.0.0.1:8000/ redirects there.
 
-1. Register two users with `POST /users`. A password is 8 to 72 characters and at most 72 bytes. It is stored as a hash. `date_of_birth` is optional and is not used in scoring.
+1. Register two users with `POST /users`. A password is 8 to 72 characters and at most 72 bytes. It is stored as a hash.
 2. Log each user in with `POST /login`. Send the token on later requests as `Authorization: Bearer <token>`. A missing token gets 403. An invalid token gets 401. Tokens expire after 12 hours.
 3. Create a lobby as the host with `POST /lobbies`. The response includes an 8-character room code. The host is a member.
 4. Join as the other user with `POST /lobbies/join` and `{"room_code": "<code>"}`. The lobby has to still be `waiting`. Joining again returns the same lobby.
