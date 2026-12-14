@@ -15,7 +15,6 @@ export default function Home() {
   const [mode, setMode] = useState<Mode>("choose");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +41,6 @@ export default function Home() {
     return {
       username: String(data.get("username") ?? ""),
       password: String(data.get("password") ?? ""),
-      dateOfBirth: String(data.get("date_of_birth") ?? ""),
     };
   }
 
@@ -69,7 +67,6 @@ export default function Home() {
         body: {
           username: body.username,
           password: body.password,
-          ...(body.dateOfBirth ? { date_of_birth: body.dateOfBirth } : {}),
         },
       });
       const token = await api<{ access_token: string }>("/login", {
@@ -149,19 +146,6 @@ export default function Home() {
             disabled={busy}
           />
         </label>
-        {isRegister ? (
-          <label className={styles.field}>
-            <span className={styles.label}>date of birth (optional)</span>
-            <input
-              className={styles.control}
-              name="date_of_birth"
-              type="date"
-              value={dateOfBirth}
-              onChange={(event) => setDateOfBirth(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-        ) : null}
         <div className={styles.actions}>
           <button className={styles.primary} type="submit" disabled={busy}>
             {isRegister ? "create account" : "log in"}
