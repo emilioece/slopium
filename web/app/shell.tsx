@@ -33,13 +33,7 @@ export function Shell({ title, status, message, children }: Props) {
       <main className={styles.main}>
         <header className={styles.topBar}>
           <Link className={styles.brand} href="/">
-            <svg className={styles.mark} viewBox="0 0 16 16" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M8 1.4c2.5 0 4.4 1.9 4.4 4.5 0 3.2-2.9 5.8-4.4 8.3C6.5 11.7 3.6 9.1 3.6 5.9 3.6 3.3 5.5 1.4 8 1.4Z"
-              />
-            </svg>
-            Slopium
+            slopium
           </Link>
           <div className={styles.topRight}>
             {username ? (
