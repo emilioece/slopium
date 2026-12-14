@@ -202,9 +202,9 @@ export default function PlayPage() {
 
   if (!token) {
     return (
-      <Shell title="Play" status="Sign in to join a round.">
+      <Shell title="play" status="sign in to join a round.">
         <p className={styles.prose}>
-          <Link href="/">Log in</Link> first.
+          <Link href="/">log in</Link> first.
         </p>
       </Shell>
     );
@@ -212,9 +212,9 @@ export default function PlayPage() {
 
   if (!lobby) {
     return (
-      <Shell title="Play" status="No room yet.">
+      <Shell title="play" status="no room yet.">
         <p className={styles.prose}>
-          <Link href="/lobby">Host or join</Link> first.
+          <Link href="/lobby">host or join</Link> first.
         </p>
       </Shell>
     );
@@ -229,17 +229,17 @@ export default function PlayPage() {
   return (
     <Shell
       title={
-        gameOver ? "Game over" : (round?.question ?? "Play")
+        gameOver ? "game over" : (round?.question ?? "play")
       }
       status={
         lobby.status === "playing"
-          ? `Round ${round?.round_number ?? lobby.current_round ?? "—"} · ${lobby.room_code}`
+          ? `round ${round?.round_number ?? lobby.current_round ?? "—"} · ${lobby.room_code}`
           : `${lobby.room_code} · ${lobby.status}`
       }
       message={message}
     >
       {gameOver ? (
-        <p className={styles.prose}>Final scores below. Thanks for playing.</p>
+        <p className={styles.prose}>final scores below. thanks for playing.</p>
       ) : null}
       {!gameOver && secondsLeft !== null ? (
         <p
@@ -250,7 +250,7 @@ export default function PlayPage() {
         >
           <span className={styles.timerValue}>{secondsLeft}</span>
           <span className={styles.timerMeta}>
-            {secondsLeft === 0 ? "Time’s up · waiting for host" : "seconds left"}
+            {secondsLeft === 0 ? "time’s up · waiting for host" : "seconds left"}
           </span>
         </p>
       ) : null}
@@ -261,13 +261,13 @@ export default function PlayPage() {
           {round.awaiting_target ? " · waiting for their answer" : " · guessing open"}
         </p>
       ) : null}
-      {!gameOver && !round ? <p className={styles.prose}>Loading question…</p> : null}
+      {!gameOver && !round ? <p className={styles.prose}>loading question…</p> : null}
       {!gameOver ? (
         <>
           <form className={styles.form} onSubmit={onGuess}>
             <label className={styles.field}>
               <span className={styles.label}>
-                {round?.you_are_target && round.awaiting_target ? "Your answer" : "Guess"}
+                {round?.you_are_target && round.awaiting_target ? "your answer" : "guess"}
               </span>
               <input
                 className={styles.control}
@@ -281,8 +281,8 @@ export default function PlayPage() {
             <div className={styles.actions}>
               <button className={styles.primary} type="submit" disabled={guessDisabled}>
                 {round?.you_are_target && round.awaiting_target
-                  ? "Lock answer"
-                  : "Submit guess"}
+                  ? "lock answer"
+                  : "submit guess"}
               </button>
             </div>
           </form>
@@ -295,18 +295,18 @@ export default function PlayPage() {
                 onClick={onAdvance}
                 disabled={busy || lobby.status !== "playing"}
               >
-                Advance (host)
+                advance (host)
               </button>
             </div>
           ) : (
-            <p className={styles.prose}>Only the leader can advance.</p>
+            <p className={styles.prose}>only the leader can advance.</p>
           )}
         </>
       ) : null}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>{gameOver ? "Final scores" : "Scores"}</h2>
+        <h2 className={styles.sectionTitle}>{gameOver ? "final scores" : "scores"}</h2>
         {scores.length === 0 ? (
-          <p className={styles.prose}>Loading scores…</p>
+          <p className={styles.prose}>loading scores…</p>
         ) : (
           <ul className={styles.scores}>
             {scores.map((row) => (
@@ -329,7 +329,7 @@ export default function PlayPage() {
       {gameOver ? (
         <div className={styles.actions}>
           <Link className={styles.primary} href="/lobby">
-            Back to lobby
+            back to lobby
           </Link>
         </div>
       ) : null}

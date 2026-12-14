@@ -84,10 +84,10 @@ export default function Home() {
 
   if (signedInAs) {
     return (
-      <Shell title="Welcome back." status={`Signed in as ${signedInAs}.`}>
+      <Shell title="welcome back." status={`signed in as ${signedInAs}.`}>
         <div className={styles.actions}>
           <Link className={styles.primary} href="/lobby">
-            Go to lobby
+            go to lobby
           </Link>
         </div>
       </Shell>
@@ -96,10 +96,10 @@ export default function Home() {
 
   if (mode === "choose") {
     return (
-      <Shell title="One guess a round." status="Room-code guessing with your friends." message={message}>
+      <Shell title="one guess a round." status="room-code guessing with your friends. laaaaaarrrp." message={message}>
         <div className={styles.actions}>
           <button type="button" className={styles.primary} onClick={() => setMode("login")} disabled={busy}>
-            Log in
+            log in
           </button>
           <button
             type="button"
@@ -107,7 +107,7 @@ export default function Home() {
             onClick={() => setMode("register")}
             disabled={busy}
           >
-            First time? Register
+            first time? register
           </button>
         </div>
       </Shell>
@@ -118,13 +118,13 @@ export default function Home() {
 
   return (
     <Shell
-      title={isRegister ? "Create an account" : "Log in"}
-      status={isRegister ? "A password is 8 characters or more." : "Use the username you registered."}
+      title={isRegister ? "create an account" : "log in"}
+      status={isRegister ? "a password is 8 characters or more." : "use the username you registered."}
       message={message}
     >
       <form className={styles.form} onSubmit={isRegister ? onRegister : onLogin}>
         <label className={styles.field}>
-          <span className={styles.label}>Username</span>
+          <span className={styles.label}>username</span>
           <input
             className={styles.control}
             name="username"
@@ -136,7 +136,7 @@ export default function Home() {
           />
         </label>
         <label className={styles.field}>
-          <span className={styles.label}>Password</span>
+          <span className={styles.label}>password</span>
           <input
             className={styles.control}
             name="password"
@@ -151,7 +151,7 @@ export default function Home() {
         </label>
         {isRegister ? (
           <label className={styles.field}>
-            <span className={styles.label}>Date of birth (optional)</span>
+            <span className={styles.label}>date of birth (optional)</span>
             <input
               className={styles.control}
               name="date_of_birth"
@@ -164,10 +164,10 @@ export default function Home() {
         ) : null}
         <div className={styles.actions}>
           <button className={styles.primary} type="submit" disabled={busy}>
-            {isRegister ? "Create account" : "Log in"}
+            {isRegister ? "create account" : "log in"}
           </button>
           <button className={styles.quiet} type="button" onClick={() => setMode("choose")} disabled={busy}>
-            Back
+            back
           </button>
         </div>
       </form>

@@ -29,6 +29,22 @@
   background: var(--paper);
   color: var(--ink);
   color-scheme: dark;
+  text-transform: lowercase;
+}
+
+.heroArt {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.heroArt img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: auto;
 }
 
 .topBar {
@@ -173,7 +189,7 @@ select.control {
 .codeInput {
   font-family: var(--font-mono), ui-monospace, monospace;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: uppercase !important;
 }
 
 .codePlate {
@@ -188,6 +204,7 @@ select.control {
   font-weight: 700;
   letter-spacing: 0.16em;
   line-height: 1;
+  text-transform: uppercase !important;
 }
 
 .codeMeta,
