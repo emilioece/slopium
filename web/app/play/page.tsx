@@ -46,12 +46,14 @@ export default function PlayPage() {
   }, [members, username]);
 
   const secondsLeft = useMemo(() => {
-    if (!round?.round_started_at) return null;
+    if (!nowMs || !round?.round_started_at) return null;
     const started = Date.parse(round.round_started_at);
     if (Number.isNaN(started)) return null;
     const elapsed = (nowMs - started) / 1000;
     return Math.max(0, Math.ceil(ROUND_SECONDS - elapsed));
   }, [round?.round_started_at, nowMs]);
+
+  const gameOver = lobby?.status === "done";
 
   const refreshRound = useCallback(
     async (activeLobby: Lobby, activeToken: string) => {
@@ -226,7 +228,9 @@ export default function PlayPage() {
 
   return (
     <Shell
-      title={round?.question ?? (lobby.status === "done" ? "Game over" : "Play")}
+      title={
+        gameOver ? "Game over" : (round?.question ?? "Play")
+      }
       status={
         lobby.status === "playing"
           ? `Round ${round?.round_number ?? lobby.current_round ?? "—"} · ${lobby.room_code}`
@@ -234,7 +238,10 @@ export default function PlayPage() {
       }
       message={message}
     >
-      {secondsLeft !== null ? (
+      {gameOver ? (
+        <p className={styles.prose}>Final scores below. Thanks for playing.</p>
+      ) : null}
+      {!gameOver && secondsLeft !== null ? (
         <p
           className={styles.timer}
           data-done={secondsLeft === 0 ? "true" : "false"}
@@ -247,52 +254,57 @@ export default function PlayPage() {
           </span>
         </p>
       ) : null}
-      {round ? (
+      {!gameOver && round ? (
         <p className={styles.about}>
           about {round.target_username}
           {round.you_are_target ? " · you are the target" : ""}
           {round.awaiting_target ? " · waiting for their answer" : " · guessing open"}
         </p>
-      ) : (
-        <p className={styles.prose}>Loading question…</p>
-      )}
-      <form className={styles.form} onSubmit={onGuess}>
-        <label className={styles.field}>
-          <span className={styles.label}>
-            {round?.you_are_target && round.awaiting_target ? "Your answer" : "Guess"}
-          </span>
-          <input
-            className={styles.control}
-            name="guess_text"
-            value={guessText}
-            onChange={(event) => setGuessText(event.target.value)}
-            required
-            disabled={guessDisabled}
-          />
-        </label>
-        <div className={styles.actions}>
-          <button className={styles.primary} type="submit" disabled={guessDisabled}>
-            {round?.you_are_target && round.awaiting_target ? "Lock answer" : "Submit guess"}
-          </button>
-        </div>
-      </form>
-      {lastGuess ? <p className={styles.result}>{lastGuess}</p> : null}
-      {iAmHost ? (
-        <div className={styles.actions}>
-          <button
-            className={styles.quiet}
-            type="button"
-            onClick={onAdvance}
-            disabled={busy || lobby.status !== "playing"}
-          >
-            Advance (host)
-          </button>
-        </div>
-      ) : (
-        <p className={styles.prose}>Only the leader can advance.</p>
-      )}
+      ) : null}
+      {!gameOver && !round ? <p className={styles.prose}>Loading question…</p> : null}
+      {!gameOver ? (
+        <>
+          <form className={styles.form} onSubmit={onGuess}>
+            <label className={styles.field}>
+              <span className={styles.label}>
+                {round?.you_are_target && round.awaiting_target ? "Your answer" : "Guess"}
+              </span>
+              <input
+                className={styles.control}
+                name="guess_text"
+                value={guessText}
+                onChange={(event) => setGuessText(event.target.value)}
+                required
+                disabled={guessDisabled}
+              />
+            </label>
+            <div className={styles.actions}>
+              <button className={styles.primary} type="submit" disabled={guessDisabled}>
+                {round?.you_are_target && round.awaiting_target
+                  ? "Lock answer"
+                  : "Submit guess"}
+              </button>
+            </div>
+          </form>
+          {lastGuess ? <p className={styles.result}>{lastGuess}</p> : null}
+          {iAmHost ? (
+            <div className={styles.actions}>
+              <button
+                className={styles.quiet}
+                type="button"
+                onClick={onAdvance}
+                disabled={busy || lobby.status !== "playing"}
+              >
+                Advance (host)
+              </button>
+            </div>
+          ) : (
+            <p className={styles.prose}>Only the leader can advance.</p>
+          )}
+        </>
+      ) : null}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Scores</h2>
+        <h2 className={styles.sectionTitle}>{gameOver ? "Final scores" : "Scores"}</h2>
         {scores.length === 0 ? (
           <p className={styles.prose}>Loading scores…</p>
         ) : (
@@ -304,7 +316,9 @@ export default function PlayPage() {
               >
                 <span>
                   {row.username}
-                  {row.username === username ? " (you)" : ""}
+                  {row.username === username ? (
+                    <span className={styles.youMark}> you</span>
+                  ) : null}
                 </span>
                 <span className={styles.scoreValue}>{row.score}</span>
               </li>
@@ -312,6 +326,13 @@ export default function PlayPage() {
           </ul>
         )}
       </section>
+      {gameOver ? (
+        <div className={styles.actions}>
+          <Link className={styles.primary} href="/lobby">
+            Back to lobby
+          </Link>
+        </div>
+      ) : null}
     </Shell>
   );
 }

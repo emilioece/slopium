@@ -45,9 +45,14 @@ export function Shell({ title, status, message, children }: Props) {
             {username ? (
               <>
                 <span className={styles.who}>{username}</span>
-                {pathname === "/play" ? (
+                {pathname !== "/lobby" ? (
                   <Link className={styles.topLink} href="/lobby">
                     Lobby
+                  </Link>
+                ) : null}
+                {pathname !== "/play" ? (
+                  <Link className={styles.topLink} href="/play">
+                    Play
                   </Link>
                 ) : null}
                 <button type="button" className={styles.topButton} onClick={onLogout}>
