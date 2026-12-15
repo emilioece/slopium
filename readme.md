@@ -6,7 +6,7 @@ A FastAPI + Postgres room-code guessing game with a Next.js client in `web/`. Pl
 **API:** [https://api.slopium.jesspipeline.com](https://api.slopium.jesspipeline.com) (`/health`, `/docs`)  
 **Repo:** [https://github.com/emilioece/slopium](https://github.com/emilioece/slopium)
 
-Docs: [API.md](API.md) · [docs/design.md](docs/design.md) · [docs/slides.md](docs/slides.md) · [docs/ERD.png](docs/ERD.png)
+Docs: [API.md](API.md) · [docs/design.md](docs/design.md) · [docs/ERD.png](docs/ERD.png) · [presentation/](presentation/)
 
 ## Partners / contributions
 
