@@ -1,108 +1,96 @@
 # Slopium
 
-A FastAPI + Postgres room-code guessing game with a Next.js client in `web/`. Players register, join a lobby, and submit one guess per round.
+A FastAPI + Postgres room-code guessing game with a Next.js client in `web/`. Players register, join a lobby, and submit one guess per round (**friend mode** is the graded demo path).
 
-## Setup
+**Live demo:** [https://slopium.jesspipeline.com](https://slopium.jesspipeline.com)  
+**API:** [https://api.slopium.jesspipeline.com](https://api.slopium.jesspipeline.com) (`/health`, `/docs`)  
+**Repo:** [https://github.com/emilioece/slopium](https://github.com/emilioece/slopium)
 
-PostgreSQL has to be running before the schema is applied. Create a virtualenv, install the requirements, apply the schema, and load the demo.
+Docs: [API.md](API.md) · [docs/design.md](docs/design.md) · [docs/slides.md](docs/slides.md) · [docs/ERD.png](docs/ERD.png)
 
-The app reads `.env` from the project root when it starts. Shell environment variables take precedence. Copy `.env.example` to `.env` to change the database URL or `JWT_SECRET`.
+## Partners / contributions
 
-The sample URL is `postgresql://app:app@localhost:5433/app`. Port 5433 matches Docker Compose. A PostgreSQL install on Windows usually listens on port 5432, so change the port in `.env` when you use that server. Set the same host, user, and password on `DATABASE_URL`, `TEST_DATABASE_URL`, and `ADMIN_DATABASE_URL`. `ADMIN_DATABASE_URL` uses the `postgres` maintenance database.
+ERD and table reduction were done **together**. Table ownership (DDL / constraints / seed for that half) is separate from endpoint ownership — endpoints are split half and half **without** tying routes to who owns the tables. See [API.md](API.md) and [docs/design.md](docs/design.md).
 
-### Local PostgreSQL
+| Partner | Tables (DDL / constraints / seed) | Endpoints |
+|---|---|---|
+| **Emilio Lopez** | Users, Topics, Questions, Answers | `/users`, `/login`, start, round, guesses, advance, scores |
+| **Ivan Esparza** | Lobby, LobbyUsers, LobbyQuestions, Guesses | create/join/get lobby, leave, settings, restart, members |
 
-Create a user that can create databases (the tests create `app_test`) and a database for the app:
+**Emilio Lopez:** Ivan and I did the ERD together. I owned Users / Topics / Questions / Answers on the schema side, and half the endpoints (register, login, start, round, guesses, advance, scores). I also built the scoring. Instead of only checking exact strings, we score guesses with embeddings (`thenlper/gte-base`) from work I did around CS 575, so close answers can still get points. Exact matches still count as 100. We didn’t fine-tune the model for the game because the simple text cleanup handled typos/plurals better for what we needed.
 
-```sql
-CREATE USER app WITH PASSWORD 'app' CREATEDB;
-CREATE DATABASE app OWNER app;
-```
+**Ivan Esparza:** Worked on the ERD with Emilio. Owned Lobby / LobbyUsers / LobbyQuestions / Guesses for DDL and seed, plus the other half of the endpoints (create/join/leave lobby, settings, restart, members). He led the Next.js frontend; we both poked at settings and play UI so everything goes through the API.
 
-### Docker Compose
+## Database setup (PostgreSQL)
 
-Optional. Requires Docker. This starts PostgreSQL 16 and publishes it on port 5433 with user `app`, password `app`, and database `app`:
+Credentials live in `.env` (copy from `.env.example`). The app connects as the limited **`app`** role, not as a Postgres admin.
+
+### Option A — SQL scripts (submission path)
 
 ```text
+# 1) Start Postgres (Docker example publishes 5433)
 docker compose up -d
+
+# 2) As a maintenance user, create the limited role + CONNECT
+psql -U postgres -f sql/01_role.sql
+
+# 3) DDL + friend-mode seed + grants (database name: app)
+psql -U postgres -d app -f sql/schema.sql
+psql -U postgres -d app -f sql/seed.sql
+psql -U postgres -d app -f sql/02_grants.sql
 ```
 
-### Python
+Seeded users: `alice`, `bob`, `cara` — password **`demo-password`** (bcrypt in the database). Professor-mode Q&A was **not** used for this submission; friend mode is the product demo.
+
+### Option B — Docker Compose defaults
+
+`docker compose up -d` creates user/database `app` / `app`. Then apply schema + seed as above (or use the Python helpers below for local iteration).
+
+### Local PostgreSQL without Docker
+
+```sql
+CREATE DATABASE app;
+-- then run sql/01_role.sql, schema.sql, seed.sql, 02_grants.sql
+```
+
+For **pytest** only, a role that can `CREATEDB` is convenient; production/demo should keep the limited grants from `02_grants.sql`.
+
+### Python helpers (optional)
 
 ```text
 python -m venv .venv
-```
-
-Windows:
-
-```text
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m scripts.apply_schema
-.venv\Scripts\python -m scripts.load_demo
 ```
 
-macOS or Linux:
+`scripts.load_demo` loads an optional professor bank; it is **not required** for the friend-mode demo.
+
+## Run the app
 
 ```text
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m scripts.apply_schema
-.venv/bin/python -m scripts.load_demo
-```
+# API
+.venv\Scripts\python -m uvicorn app.main:app --port 8000
 
-`apply_schema` runs `sql/schema.sql` and expects empty tables, so run it once on a new database. `load_demo` is safe to run again. It creates the user `professor` with password `demo-password` when that username is new, then stores that user's answers. Load the demo before starting a lobby. If `professor` already exists, the existing password is left as it is and the answers are attached to that user.
-
-### Web
-
-```text
+# Web (separate terminal)
 cd web
 cp .env.example .env.local
 npm install
 npm run dev
 ```
 
-## Run
+Open http://127.0.0.1:3000 (UI) and http://127.0.0.1:8000/docs (API).
 
-Windows:
+Typical friend-mode flow: register/login → create/join lobby → host `PATCH` settings → `POST .../start` with `{"mode":"friend"}` → target answers → others guess → host advance → scores.
 
-```text
-.venv\Scripts\python -m uvicorn app.main:app --port 8000
-```
+## Security
 
-macOS or Linux:
-
-```text
-.venv/bin/python -m uvicorn app.main:app --port 8000
-```
-
-Open http://127.0.0.1:8000/docs. http://127.0.0.1:8000/ redirects there.
-
-1. Register two users with `POST /users`. A password is 8 to 72 characters and at most 72 bytes. It is stored as a hash. `date_of_birth` is optional and is not used in scoring.
-2. Log each user in with `POST /login`. Send the token on later requests as `Authorization: Bearer <token>`. A missing token gets 403. An invalid token gets 401. Tokens expire after 12 hours.
-3. Create a lobby as the host with `POST /lobbies`. The response includes an 8-character room code. The host is a member. Defaults are `round_seconds=10` and `max_rounds=5`.
-4. Join as the other user with `POST /lobbies/join` and `{"room_code": "<code>"}`. The lobby has to still be `waiting`. Joining again returns the same lobby.
-5. Optionally set host options with `PATCH /lobbies/{id}/settings` and `{"max_rounds": 1..20}` while still `waiting`. Timers are fixed: **10s** for the target to answer, **15s** for everyone else to guess.
-6. Read `GET /lobbies/{id}/members` as a member. Each row is a username, whether they are the host, and when they joined. Scores are not included.
-7. Start the lobby as the host with `POST /lobbies/{id}/start`. This schedules up to `max_rounds` questions. `scripts.load_demo` is one way to load the professor set.
-8. Read `GET /lobbies/{id}/round`. The response includes `answer_seconds` (10), `guess_seconds` (15), and `round_seconds` for the active phase.
-9. Submit with `POST /lobbies/{id}/guesses`. In friend mode the target locks an answer first (0 points), then other members guess. The target cannot guess about themselves. An exact accepted answer scores 100. A second guess in the same round is rejected.
-10. Advance rounds as the host with `POST /lobbies/{id}/advance`. After the last round the status is `done`.
-11. Host can return everyone to the waiting room with `POST /lobbies/{id}/restart` when status is `done`. Anyone can `POST /lobbies/{id}/leave`.
-12. Read `GET /lobbies/{id}/scores`. Each row is a member and the sum of that member's guess scores, sorted by username.
-
-Existing databases that already ran `schema.sql` can add the new lobby columns with `sql/alter_lobby_settings.sql`.
-
-## SQL injection defense
-
-All client-influenced values go through **bound parameters** (`%s` + a value tuple) in `app/queries.py` and `app/friend_mode.py`. Values are never concatenated or interpolated into the SQL text. FastAPI/Pydantic also reject wrong shapes (non-int ids, bad dates, room codes that are not exactly 8 characters) before a query runs.
-
-`tests/test_queries.py` sends lecture-style payloads (tautology, union, piggy-back, inference, comment) as usernames, passwords, room codes, and guess text and checks that tables still exist and the strings are stored as ordinary data. `tests/test_sql_parameterization.py` fails if app code starts building SQL with f-strings or string concatenation.
+- SQL is **parameterized** (`%s` + values); user input is never pasted into SQL text.
+- Passwords are **bcrypt** salted hashes.
+- Runtime DB user is the limited **`app`** role (see `sql/01_role.sql` / `02_grants.sql`).
+- Secrets stay in **`.env`** / `.env.example` templates — not hard-coded in source.
 
 ## Tests
-
-With Postgres running and `TEST_DATABASE_URL` reachable:
 
 ```text
 .venv\Scripts\python -m pytest
 ```
-
-On macOS or Linux, use `.venv/bin/python -m pytest`. The tests drop and recreate the test database named in `TEST_DATABASE_URL`.

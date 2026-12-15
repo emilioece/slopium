@@ -1,128 +1,110 @@
-# AWS demo deployment
+# Deploying the live demo
 
-Deploy Slopium for a live demo: **Vercel** serves the Next.js UI, one **EC2** box runs Postgres + FastAPI + Caddy (HTTPS).
+How we run Slopium for demos: **Vercel** hosts the Next.js site, one **EC2** box runs Postgres, FastAPI, and Caddy for HTTPS.
 
 ```text
-  browsers
-     |
-     v
-  Vercel  web/  ----HTTPS---->  https://slopium.<domain>
-     |
-     | NEXT_PUBLIC_API_URL
-     v
-  EC2 + Caddy  --------------->  https://api.slopium.<domain>
-     |
-     +--> api (uvicorn :8000)
-     +--> postgres (private)
+browsers → Vercel (web/)     https://slopium.<domain>
+              |
+              | NEXT_PUBLIC_API_URL
+              v
+         EC2 + Caddy         https://api.slopium.<domain>
+              |
+              +-- api (uvicorn :8000)
+              +-- postgres (private on the box)
 ```
 
-Local `docker-compose.yml` is unchanged (dev on port 5433). Production uses `deploy/docker-compose.prod.yml` only.
+Local `docker-compose.yml` is still for dev (Postgres on 5433). Prod uses `deploy/docker-compose.prod.yml`.
 
-On redeploy, `deploy/init_db.sh` skips a full schema recreate when tables exist, then runs `sql/alter_lobby_settings.sql` so new Lobby columns (`round_seconds`, `max_rounds`) land on the live Postgres volume without wiping data.
+When you redeploy, `deploy/init_db.sh` won’t wipe an existing schema. It only applies `sql/alter_lobby_settings.sql` if those Lobby columns (`round_seconds`, `max_rounds`) are missing.
 
-## Required environment
+Our live setup is roughly `slopium.jesspipeline.com` / `api.slopium.jesspipeline.com`.
 
-On the EC2 host, `deploy/.env` (created by `deploy/bootstrap.sh`):
+## Env on the EC2 box
 
-| Variable | Purpose |
+`deploy/bootstrap.sh` writes `deploy/.env`. You need at least:
+
+| Variable | What it’s for |
 | --- | --- |
-| `API_DOMAIN` | Public hostname for Caddy (e.g. `api.slopium.example.com`) |
-| `CORS_ORIGINS` | Comma-separated web origins (e.g. `https://slopium.example.com`) |
-| `POSTGRES_PASSWORD` | Postgres password (generated once; do not rotate casually) |
-| `JWT_SECRET` | JWT signing key (must not be `dev-secret` when `APP_ENV=production`) |
+| `API_DOMAIN` | Hostname Caddy serves, e.g. `api.slopium.jesspipeline.com` |
+| `CORS_ORIGINS` | Web origin(s), e.g. `https://slopium.jesspipeline.com` |
+| `POSTGRES_PASSWORD` | Postgres password (generated once — don’t casually rotate) |
+| `JWT_SECRET` | JWT signing key (can’t be `dev-secret` when `APP_ENV=production`) |
 
-Optional bootstrap env:
+Optional when bootstrapping:
 
-| Variable | Purpose |
+| Variable | What it’s for |
 | --- | --- |
 | `REPO_URL` | Git remote (default `https://github.com/emilioece/slopium.git`) |
-| `BRANCH` | Branch to deploy (default `deploy/aws-demo`) |
-| `MODEL_URL` | HTTPS URL to download `model.safetensors` onto the instance |
+| `BRANCH` | Branch to pull (default `deploy/aws-demo`) |
+| `MODEL_URL` | HTTPS URL so the box can download `model.safetensors` |
 
-API process also sets `APP_ENV=production` and `SCORER_WARMUP=1` in compose.
+Compose also sets `APP_ENV=production` and `SCORER_WARMUP=1` on the API.
 
-## DNS (GoDaddy or any registrar)
+## DNS
 
-1. Create an **A** record: `api.slopium` → Elastic IP of the EC2 instance.
-2. After connecting the Vercel project, add the **CNAME** Vercel shows for `slopium` (or apex + www per their docs).
+1. **A** record: `api.slopium` → EC2 Elastic IP  
+2. Whatever **CNAME** (or apex) Vercel gives you for `slopium`
 
-Wait for DNS before expecting Caddy certificates to succeed.
+Give DNS a bit to settle before you expect Caddy certs to work.
 
 ## EC2
 
-Suggested: Ubuntu 24.04, **t3.medium** (4 GB), Elastic IP, security group:
+Ubuntu 24.04, **t3.medium** (4 GB) is enough. Attach an Elastic IP. Security group:
 
-- **80 / 443** from `0.0.0.0/0` (and `::/0` if you use IPv6)
-- **22** only from your IP, or use EC2 Instance Connect / SSM and leave 22 closed
+- **80 / 443** open to the world  
+- **22** only from your IP (or skip 22 and use Instance Connect / SSM)
 
-Then as root:
-
-```bash
-export API_DOMAIN=api.slopium.example.com
-export CORS_ORIGINS=https://slopium.example.com
-# optional: export MODEL_URL=https://.../model.safetensors
-# optional: export BRANCH=deploy/aws-demo
-curl -fsSL https://raw.githubusercontent.com/emilioece/slopium/deploy/aws-demo/deploy/bootstrap.sh -o /tmp/bootstrap.sh
-# or clone first, then:
-bash /opt/slopium/deploy/bootstrap.sh   # after clone
-# or from a fresh box after copying the script:
-bash /tmp/bootstrap.sh
-```
-
-Prefer cloning once, then:
+Clone and bootstrap:
 
 ```bash
 git clone -b deploy/aws-demo https://github.com/emilioece/slopium.git /opt/slopium
+export API_DOMAIN=api.slopium.jesspipeline.com
+export CORS_ORIGINS=https://slopium.jesspipeline.com
+# optional: export MODEL_URL=https://.../model.safetensors
+bash /opt/slopium/deploy/bootstrap.sh
+```
+
+Or pull just the script on a fresh box:
+
+```bash
 export API_DOMAIN=...
 export CORS_ORIGINS=...
-bash /opt/slopium/deploy/bootstrap.sh
+curl -fsSL https://raw.githubusercontent.com/emilioece/slopium/deploy/aws-demo/deploy/bootstrap.sh -o /tmp/bootstrap.sh
+bash /tmp/bootstrap.sh
 ```
 
 ## Vercel (`web/`)
 
-1. Import `emilioece/slopium`.
-2. **Root Directory:** `web`
-3. Env: `NEXT_PUBLIC_API_URL=https://api.slopium.example.com`
-4. Deploy.
+1. Import `emilioece/slopium`
+2. Root directory: `web`
+3. Env: `NEXT_PUBLIC_API_URL=https://api.slopium.jesspipeline.com`
+4. Deploy
 
-`NEXT_PUBLIC_*` is baked in at **build** time — change it, then redeploy.
+`NEXT_PUBLIC_*` is fixed at **build** time, so change the URL → redeploy. You shouldn’t need to edit `web/` source for this path — just Vercel config.
 
-Do not change `web/` source for this deploy path; only configure Vercel.
-
-## Verify scorer
+## Check the API / scorer
 
 ```bash
-curl -fsS https://api.slopium.example.com/health
+curl -fsS https://api.slopium.jesspipeline.com/health
 ```
 
-Expect JSON like `{"status":"ok","scorer":"thenlper/gte-base"}` (Hub bake) or `"finetuned"` when `model.safetensors` is present on the instance / image.
+Something like `{"status":"ok","scorer":"thenlper/gte-base"}` means Hub bake; `"finetuned"` if `model.safetensors` is on the instance.
 
-## Smoke test
+## Quick smoke test
 
-1. Open `https://slopium.example.com`.
-2. Register two users in two browsers.
-3. Host a lobby, guest joins with the room code.
-4. Host starts **friend** mode.
-5. Target locks an answer; other player guesses; scores update.
-6. Host advances to the next round.
+1. Open the Vercel site  
+2. Register two users (two browsers / profiles)  
+3. Host creates a lobby; other player joins with the room code  
+4. Start **friend** mode  
+5. Target answers, other person guesses, scores move  
+6. Host advances
 
 ## Redeploy
 
 ```bash
 cd /opt/slopium
-git pull --ff-only origin deploy/aws-demo   # or main after merge
+git pull --ff-only origin deploy/aws-demo   # or main if that’s what you deploy
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
 ```
 
-Secrets in `deploy/.env` are preserved across re-runs of `bootstrap.sh`.
-
-## Tear-down checklist
-
-1. Terminate the EC2 instance.
-2. Release the Elastic IP.
-3. Delete leftover EBS volumes / snapshots.
-4. Delete any S3 bucket used for `MODEL_URL` weights.
-5. Delete the security group if unused.
-6. Remove DNS A/CNAME records.
-7. Remove or disconnect the Vercel project / custom domain.
-8. Check AWS Billing the next day for stragglers.
+`deploy/.env` stays put across bootstrap re-runs, so you don’t have to re-type secrets every time.

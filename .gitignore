@@ -5,6 +5,8 @@ __pycache__/
 .mypy_cache/
 .env
 *.pyc
+slopium-submission.zip
+_submission_staging/
 web/node_modules/
 web/.next/
 web/out/
